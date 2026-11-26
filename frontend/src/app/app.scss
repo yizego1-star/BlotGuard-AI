@@ -5,29 +5,31 @@
 }
 
 .app-toolbar {
-  position: sticky;
-  top: 0;
-  z-index: 1000;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  flex: none;
+  gap: 8px;
+  padding: 0 20px;
+  background: var(--review-surface);
+  color: var(--review-ink);
+  border-bottom: 1px solid var(--review-border);
+}
 
-  .toolbar-logo {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+.toolbar-logo,
+.username {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
 
-    mat-icon {
-      font-size: 26px;
-      width: 26px;
-      height: 26px;
-    }
-  }
+.toolbar-logo mat-icon {
+  color: var(--mat-sys-primary);
+  flex: none;
 }
 
 .app-title {
-  margin-left: 8px;
-  font-size: 1.1rem;
-  font-weight: 500;
-  letter-spacing: 0.3px;
+  font-size: 1.125rem;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .spacer {
@@ -35,45 +37,67 @@
 }
 
 .username {
-  margin-right: 12px;
-  font-size: 0.85rem;
-  opacity: 0.9;
-  padding: 4px 12px;
-  background: rgba(255, 255, 255, 0.15);
-  border-radius: 16px;
+  color: var(--review-muted);
+  font-size: 0.875rem;
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  mat-icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+  }
 }
 
 .app-container {
   flex: 1;
+  min-height: 0;
 }
 
 mat-sidenav {
-  width: 230px;
-  padding-top: 12px;
-  border-right: 1px solid rgba(0, 0, 0, 0.06);
-
-  .nav-section-label {
-    padding: 16px 16px 8px;
-    font-size: 0.7rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.8px;
-    color: #999;
-  }
+  width: 192px;
+  padding: 12px 10px;
+  border-radius: 0;
+  border-right: 1px solid var(--review-border);
+  background: var(--review-surface);
 }
 
-.active {
-  background: rgba(25, 118, 210, 0.08) !important;
-  color: #1976d2 !important;
-  font-weight: 500;
+mat-nav-list {
+  display: grid;
+  gap: 4px;
+  --mat-list-active-indicator-shape: var(--review-radius);
+  --mat-list-list-item-container-shape: var(--review-radius);
 
-  mat-icon {
-    color: #1976d2;
+  a {
+    --mat-list-list-item-one-line-container-height: 44px;
+    --mat-list-list-item-label-text-color: var(--review-muted);
+    --mat-list-list-item-leading-icon-color: var(--review-muted);
+    --mat-list-list-item-label-text-size: 0.875rem;
+  }
+
+  .active {
+    background: var(--review-selected);
+    --mat-list-list-item-label-text-color: var(--mat-sys-primary);
+    --mat-list-list-item-leading-icon-color: var(--mat-sys-primary);
+    --mat-list-list-item-label-text-weight: 600;
   }
 }
 
 .main-content {
-  padding: 0;
-  background: #f8f9fa;
-  overflow-y: auto;
+  background: var(--review-background);
+}
+
+@media (max-width: 600px) {
+  .app-toolbar {
+    gap: 4px;
+    padding-inline: 6px 10px;
+  }
+
+  .username {
+    display: none;
+  }
 }

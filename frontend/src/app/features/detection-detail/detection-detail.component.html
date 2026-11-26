@@ -1,0 +1,178 @@
+<div class="review-page">
+  <header class="review-heading detail-heading">
+    <div class="detail-title">
+      <h1>{{ result()?.fileName || taskFileName() || '检测审阅' }}</h1>
+      <p>Western Blot 检测</p>
+    </div>
+    @if (result()) {
+      @if (isSample()) {
+        <button mat-stroked-button disabled matTooltip="样本数据不支持报告下载">
+          <mat-icon>picture_as_pdf</mat-icon>不可下载
+        </button>
+      } @else if (result()?.reportAvailable) {
+        <button mat-stroked-button (click)="downloadReport()" [disabled]="downloading()"
+                matTooltip="下载 PDF 检测报告">
+          <mat-icon>picture_as_pdf</mat-icon>
+          {{ downloading() ? '生成中...' : '下载报告' }}
+        </button>
+      }
+    }
+  </header>
+
+  <div class="review-layout">
+    <section class="review-panel" aria-labelledby="preview-title">
+      @if (result() && currentImage().originalImageUrl) {
+        <app-canvas-viewer
+          #canvasViewer
+          [originalImageUrl]="currentImage().originalImageUrl"
+          [maskImageUrl]="currentImage().maskImageUrl ?? ''"
+          [hasMask]="currentImage().maskAvailable"
+          [brightness]="brightness()"
+          [contrast]="contrast()" />
+      } @else {
+        <header class="review-panel-heading">
+          <h2 id="preview-title"><mat-icon>image</mat-icon> 原图预览</h2>
+        </header>
+        <div class="pending-stage">
+          @if (previewUrl()) {
+            <img [src]="previewUrl()" alt="原始图像" (error)="clearPreview()" />
+          } @else {
+            <div class="stage-message">
+              <mat-icon>image</mat-icon>
+              <p>{{ loading() ? '检测完成后可查看候选图像。' : '没有可预览的图像。' }}</p>
+            </div>
+          }
+        </div>
+      }
+
+      @if (imageItems().length > 1) {
+        <div class="image-switcher">
+          <button mat-icon-button matTooltip="上一张" aria-label="上一张"
+                  [disabled]="selectedImageIndex() === 0"
+                  (click)="selectImage(selectedImageIndex() - 1)">
+            <mat-icon>chevron_left</mat-icon>
+          </button>
+          <div class="thumbnail-strip" aria-label="候选图像" role="group">
+            @for (item of imageItems(); track item.id) {
+              <button type="button" class="thumbnail-item"
+                      [attr.aria-pressed]="selectedImageIndex() === item.index"
+                      (click)="selectImage(item.index)">
+                @if (item.originalImageUrl) {
+                  <img [src]="item.originalImageUrl" alt="" />
+                }
+                <span>{{ item.label }}</span>
+                @if (item.score != null) {
+                  <span>{{ (item.score * 100).toFixed(0) }}%</span>
+                }
+              </button>
+            }
+          </div>
+          <button mat-icon-button matTooltip="下一张" aria-label="下一张"
+                  [disabled]="selectedImageIndex() >= imageItems().length - 1"
+                  (click)="selectImage(selectedImageIndex() + 1)">
+            <mat-icon>chevron_right</mat-icon>
+          </button>
+        </div>
+      }
+    </section>
+
+    <aside class="review-panel" aria-labelledby="result-title">
+      <header class="review-panel-heading">
+        <h2 id="result-title"><mat-icon>fact_check</mat-icon> 检测结果</h2>
+      </header>
+
+      @if (loading()) {
+        <div class="review-section" role="status">
+          <p class="review-status"><mat-spinner diameter="18" /> {{ taskPhase() }}</p>
+          <p class="review-note">结果将在检测完成后显示。</p>
+        </div>
+      } @else if (errorMessage()) {
+        <div class="review-section">
+          <div role="alert">
+            <p class="review-status is-error"><mat-icon>error_outline</mat-icon> 该任务无法完成分析</p>
+            <p class="review-note">{{ errorMessage() }}</p>
+          </div>
+          <button mat-flat-button class="recover-button" (click)="goToWorkspace()">
+            返回工作台重新上传
+          </button>
+        </div>
+      } @else if (result(); as task) {
+        @let image = currentImage();
+        <section class="review-section" aria-label="检测摘要">
+          @if (image.status === 'failed') {
+            <p class="review-status is-error"><mat-icon>error_outline</mat-icon> 当前图片检测失败</p>
+            <p class="review-note">{{ image.errorMessage || '未能完成检测，请重新上传。' }}</p>
+          } @else if (!image.applicable) {
+            <p class="review-status is-warning"><mat-icon>info_outline</mat-icon> 不适用 · 非 Western Blot</p>
+            <p class="review-note">{{ image.domainMessage }}</p>
+            <p class="review-note">系统没有生成真假结论、风险等级或风险分数。</p>
+          } @else {
+            <p class="review-status" [class.is-warning]="image.prediction === 'generated'">
+              模型判定 · {{ predictionLabel(image.prediction) }}
+            </p>
+            <div class="score-block">
+              <h3>当前图风险分数</h3>
+              <p class="risk-score">{{ (image.score | percent:'1.4-4') ?? '—' }}</p>
+              <p class="risk-level" [style.background-color]="getRiskColor(image.riskLevel)">
+                {{ getRiskLabel(image.riskLevel) }}
+              </p>
+            </div>
+            @if (task.riskLevelIsExperimental) {
+              <p class="review-note">模型按阈值给出判定，五级风险用于安排人工复核。</p>
+            }
+          }
+          @if (image.status === 'succeeded' && image.applicable && !image.maskAvailable) {
+            <p class="review-note">本次分数针对整张候选图像。{{ image.localizationMessage }}。</p>
+          }
+        </section>
+
+        <section class="review-section" aria-labelledby="details-title">
+          <h3 id="details-title">检测详情</h3>
+          <dl class="review-metadata">
+            <div><dt>文件类型</dt><dd>{{ fileTypeLabel() }}</dd></div>
+            @if (imageItems().length > 1) {
+              <div><dt>候选图像</dt><dd>{{ selectedImageIndex() + 1 }} / {{ imageItems().length }} · {{ image.label }}</dd></div>
+            }
+            @if (image.sourceName && image.sourceName !== task.fileName) {
+              <div><dt>来源</dt><dd>{{ image.sourceName }}</dd></div>
+            }
+            <div><dt>耗时</dt><dd>{{ task.processingTime }} s</dd></div>
+            @if (image.applicable && task.threshold != null) {
+              <div><dt>二分类阈值</dt><dd>{{ task.threshold | percent:'1.4-4' }}</dd></div>
+            }
+            @if (task.modelVersion) {
+              <div><dt>模型</dt><dd>{{ task.modelVersion }}</dd></div>
+            }
+          </dl>
+        </section>
+
+        @if (image.status !== 'failed' && image.applicable && image.originalImageUrl) {
+          <details class="review-section image-tools">
+            <summary><mat-icon>tune</mat-icon> 图像调整</summary>
+            <app-forensic-toolbar
+              [hasMask]="image.maskAvailable"
+              (brightnessChange)="brightness.set($event)"
+              (contrastChange)="contrast.set($event)"
+              (maskOpacityChange)="onMaskOpacityChange($event)"
+              (reset)="resetCanvasView()" />
+          </details>
+        }
+
+        @if (image.status === 'succeeded' && image.applicable && image.maskAvailable) {
+          <div class="review-section">
+            <app-suspect-list
+              [regions]="task.suspectRegions"
+              [selectedId]="selectedRegionId()"
+              (regionSelected)="onRegionSelected($event)" />
+          </div>
+        }
+
+        @if (task.modelProbabilities.length > 0) {
+          <div class="review-section">
+            <app-probability-chart [probabilities]="task.modelProbabilities" />
+          </div>
+        }
+      }
+    </aside>
+  </div>
+</div>

@@ -2,12 +2,14 @@ from dataclasses import replace
 from io import BytesIO
 import zipfile
 
+import pytest
 from PIL import Image
 from pypdf import PdfReader
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
 from backend.blotguard import create_app
+from backend.blotguard.domain.contracts import TaskStatus
 from backend.blotguard.domain.risk import risk_level_for_score
 
 
@@ -174,7 +176,13 @@ def test_frontend_compat_returns_all_pdf_images(client, png_bytes):
     assert len(PdfReader(BytesIO(report.data)).pages) >= 3
 
 
-def test_pdf_decorations_are_not_sent_to_detector(client):
+def test_pdf_decoration_becomes_not_applicable_item(client):
+    """A PDF decoration must stay visible as a not_applicable item.
+
+    Silently dropping it used to make a multi-image PDF return fewer items than
+    it contains, and made the same image behave differently depending on
+    whether it was uploaded inside a PDF or on its own.
+    """
     response = client.post(
         "/api/tasks/upload",
         data={
@@ -187,9 +195,18 @@ def test_pdf_decorations_are_not_sent_to_detector(client):
     )
 
     assert response.status_code == 201
-    task = response.get_json()
-    assert task["status"] == "failed"
-    assert "Western Blot" in task["error_message"]
+    task_id = response.get_json()["task_id"]
+    result = client.get(f"/api/tasks/{task_id}/result").get_json()
+
+    assert result["status"] == "completed"
+    assert result["image_count"] == 1
+    assert len(result["items"]) == 1
+    item = result["items"][0]
+    assert item["applicable"] is False
+    assert item["prediction"] == "not_applicable"
+    assert item["score_generated"] is None
+    assert item["risk_level"] is None
+    assert "未执行真伪" in item["domain_message"]
 
 
 def test_unrelated_image_is_not_given_an_authenticity_score(client):
@@ -241,6 +258,40 @@ def test_mixed_document_only_scores_western_blot_images(client, png_bytes):
     assert result["score_generated"] is not None
     assert [item["applicable"] for item in result["items"]] == [True, False]
     assert result["result_summary"]["not_applicable"] == 1
+
+
+def test_startup_recovers_unfinished_tasks_without_reprocessing_live_work(app, png_bytes):
+    analysis = app.extensions["blotguard_analysis_service"]
+    storage = analysis.storage
+    repository = analysis.repository
+    for task_id in ("queued", "interrupted", "live"):
+        source, digest, _ = storage.save_upload(task_id, "png", BytesIO(png_bytes))
+        repository.create_task(task_id, "blot.png", "png", "image/png", digest, source, False)
+    repository.set_task_status("interrupted", TaskStatus.INFERENCING)
+    repository.set_task_status("live", TaskStatus.EXTRACTING)
+    saved_report_task = analysis.submit(
+        filename="blot.png", media_type="image/png", stream=BytesIO(png_bytes), localize=False,
+    )
+    report_task_id = saved_report_task["task_id"]
+    repository.set_task_status(report_task_id, TaskStatus.REPORTING)
+
+    with storage.claim_task("live") as claimed:
+        assert claimed
+        analysis.resume_unfinished_tasks()
+        analysis.executor.shutdown(wait=True)
+
+    queued = analysis.get("queued")
+    assert queued["status"] == TaskStatus.SUCCEEDED
+    assert len(queued["items"]) == 1
+    assert queued["report_available"]
+    interrupted = analysis.get("interrupted")
+    assert interrupted["status"] == TaskStatus.FAILED
+    assert interrupted["error"]["code"] == "TASK_INTERRUPTED"
+    assert (storage.task_dir("interrupted") / "input/source.png").is_file()
+    assert analysis.get("live")["status"] == TaskStatus.EXTRACTING
+    recovered_report = analysis.get(report_task_id)
+    assert recovered_report["status"] == TaskStatus.SUCCEEDED
+    assert recovered_report["artifacts"] == saved_report_task["artifacts"]
 
 
 def test_upload_limit_applies_to_file_bytes(runtime_config, png_bytes):
@@ -390,14 +441,24 @@ def test_frontend_compat_login_upload_result_report(client, png_bytes):
     assert "实验性五级风险" in payload["conclusion"]
     assert "DDPM/Pix2Pix" in payload["conclusion"]
 
+    history = client.get("/api/tasks").get_json()["tasks"]
+    assert len(history) == 1
+    assert history[0] == polled.get_json()
+    for field in (
+        "score_generated", "prediction", "risk_level", "applicable",
+        "threshold", "model_version", "report_available",
+    ):
+        assert history[0][field] == payload[field]
+
     report = client.get(f"/api/tasks/{task_id}/report")
     assert report.status_code == 200
     assert report.mimetype == "application/pdf"
     assert report.data.startswith(b"%PDF")
 
 
+@pytest.mark.parametrize("detector_backend", ("sam", "resnet18_c"))
 def test_real_mode_model_failure_never_falls_back_to_mock(
-    runtime_config, tmp_path, png_bytes
+    runtime_config, tmp_path, png_bytes, detector_backend
 ):
     missing_detector = replace(
         runtime_config.detector,
@@ -409,6 +470,8 @@ def test_real_mode_model_failure_never_falls_back_to_mock(
         runtime_config,
         inference_mode="real",
         detector=missing_detector,
+        detector_backend=detector_backend,
+        resnet18_c_checkpoint=tmp_path / "missing-resnet18-c.pt",
     )
     app = create_app({"TESTING": True, "RUNTIME_CONFIG": real_config})
 

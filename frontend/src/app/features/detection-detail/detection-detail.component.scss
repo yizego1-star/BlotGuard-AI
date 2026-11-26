@@ -1,0 +1,132 @@
+.detail-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+
+.detail-title {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.pending-stage {
+  display: grid;
+  place-items: center;
+  min-height: var(--review-stage-height);
+  padding: var(--review-stage-padding);
+  background: var(--review-stage);
+
+  img {
+    width: 100%;
+    height: calc(var(--review-stage-height) - 2 * var(--review-stage-padding));
+    object-fit: contain;
+  }
+}
+
+.stage-message {
+  text-align: center;
+  color: var(--review-muted);
+
+  p { margin: 4px 0 0; }
+}
+
+.recover-button {
+  margin-top: 14px;
+}
+
+.is-warning { color: #805017; }
+
+.score-block {
+  padding-top: 16px;
+
+  h3 {
+    margin-bottom: 4px;
+    color: var(--review-muted);
+  }
+}
+
+.risk-score {
+  margin: 0;
+  color: var(--review-ink);
+  font-size: 2.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.risk-level {
+  display: inline-block;
+  padding: 2px 8px;
+  margin: 8px 0 2px;
+  border-radius: 4px;
+  color: var(--review-ink);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.image-tools {
+  summary {
+    cursor: pointer;
+    font-weight: 600;
+
+    mat-icon {
+      width: 17px;
+      height: 17px;
+      font-size: 17px;
+      vertical-align: middle;
+      margin-inline: 3px;
+      color: var(--review-muted);
+    }
+  }
+
+  app-forensic-toolbar {
+    display: block;
+    margin-top: 12px;
+  }
+}
+
+.image-switcher {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-top: 1px solid var(--review-border);
+}
+
+.thumbnail-strip {
+  display: flex;
+  gap: 8px;
+  flex: 1;
+  overflow-x: auto;
+  padding: 2px;
+}
+
+.thumbnail-item {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-width: 72px;
+  padding: 4px;
+  background: var(--review-surface);
+  border: 1px solid var(--review-border);
+  border-radius: 5px;
+  color: var(--review-ink);
+  font: inherit;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  cursor: pointer;
+
+  img {
+    width: 64px;
+    height: 42px;
+    object-fit: contain;
+  }
+
+  &[aria-pressed='true'] {
+    border-color: var(--mat-sys-primary);
+    background: var(--review-selected);
+  }
+}

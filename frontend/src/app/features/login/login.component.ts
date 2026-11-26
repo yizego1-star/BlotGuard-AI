@@ -57,7 +57,7 @@ import { AuthService } from '../../core/services/auth.service';
                 <p class="error-msg">{{ errorMsg() }}</p>
               }
 
-              <button mat-raised-button color="primary" class="full-width"
+              <button mat-flat-button class="full-width"
                       (click)="onLogin()" [disabled]="loading()">
                 @if (loading()) {
                   <mat-spinner diameter="20"></mat-spinner>
@@ -110,7 +110,7 @@ import { AuthService } from '../../core/services/auth.service';
                 <p class="success-msg">{{ regSuccessMsg() }}</p>
               }
 
-              <button mat-raised-button color="primary" class="full-width"
+              <button mat-flat-button class="full-width"
                       (click)="onRegister()" [disabled]="regLoading()">
                 @if (regLoading()) {
                   <mat-spinner diameter="20"></mat-spinner>
@@ -136,21 +136,18 @@ import { AuthService } from '../../core/services/auth.service';
       justify-content: center;
       align-items: center;
       min-height: 80vh;
-      background: linear-gradient(135deg, #f0f4ff 0%, #e8f0fe 100%);
-      animation: fadeIn 0.5s ease-out;
-    }
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(16px); }
-      to { opacity: 1; transform: translateY(0); }
+      padding: 24px 16px;
     }
     .login-card {
       width: 100%;
       max-width: 440px;
-      border-radius: 16px;
-      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.04);
+      border-radius: var(--review-radius);
+      border: 1px solid var(--review-border);
+      background: var(--review-surface);
+      box-shadow: none;
     }
     .auth-tabs {
-      padding: 0 28px 24px;
+      padding: 0 clamp(14px, 4vw, 28px) 24px;
     }
     .tab-content {
       padding-top: 20px;
@@ -167,7 +164,7 @@ import { AuthService } from '../../core/services/auth.service';
       width: 100%;
     }
     .error-msg {
-      color: #ef4444;
+      color: var(--review-error);
       font-size: 0.85rem;
       margin: 4px 0;
       padding: 6px 10px;
@@ -175,7 +172,7 @@ import { AuthService } from '../../core/services/auth.service';
       border-radius: 6px;
     }
     .success-msg {
-      color: #16a34a;
+      color: var(--review-success);
       font-size: 0.85rem;
       margin: 4px 0;
       padding: 6px 10px;
@@ -197,11 +194,10 @@ import { AuthService } from '../../core/services/auth.service';
     .switch-link:hover {
       text-decoration: underline;
     }
-    button[mat-raised-button] {
+    button[mat-flat-button] {
       height: 44px;
       font-size: 0.95rem;
       font-weight: 500;
-      border-radius: 10px;
       margin-top: 8px;
     }
   `],

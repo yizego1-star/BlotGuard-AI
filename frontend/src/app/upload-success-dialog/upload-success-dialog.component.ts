@@ -9,6 +9,7 @@ export interface UploadSuccessDialogData {
   fileName: string;
   taskId: string;
   count?: number;
+  previewFile?: File;
 }
 
 @Component({
@@ -22,7 +23,7 @@ export interface UploadSuccessDialogData {
         <h2 mat-dialog-title>上传成功</h2>
       </div>
       <mat-dialog-content>
-        <p>{{ data.count ? data.count + ' 个文件' : data.fileName }} 已成功上传至队列。</p>
+        <p>{{ data.count ? data.count + ' 个文件' : data.fileName }} 已提交检测。</p>
       </mat-dialog-content>
       <mat-dialog-actions align="end">
         <button mat-stroked-button (click)="onViewQueue()">查看上传记录</button>
@@ -33,27 +34,34 @@ export interface UploadSuccessDialogData {
   `,
   styles: [`
     .dialog-container {
-      padding: 8px;
-      min-width: 320px;
+      padding: 16px;
+      max-width: min(30rem, 85vw);
     }
     .dialog-header {
       display: flex;
       align-items: center;
       gap: 8px;
-      margin-bottom: 8px;
+      margin-bottom: 6px;
     }
     .success-icon {
-      color: #4caf50;
+      color: var(--review-success);
       font-size: 28px;
       width: 28px;
       height: 28px;
     }
     h2 {
       margin: 0;
+      padding: 0;
+      font-size: 1.125rem;
     }
+    mat-dialog-content {
+      padding: 4px 0 16px;
+      overflow-wrap: anywhere;
+    }
+    p { margin: 0; }
     mat-dialog-actions {
       gap: 8px;
-      padding-bottom: 8px;
+      padding: 0;
     }
   `]
 })
@@ -75,6 +83,8 @@ export class UploadSuccessDialogComponent {
 
   onGoVerify(): void {
     this.dialogRef.close('verify');
-    this.router.navigate(['/detection', this.data.taskId]);
+    this.router.navigate(['/detection', this.data.taskId], {
+      info: { previewFile: this.data.previewFile },
+    });
   }
 }

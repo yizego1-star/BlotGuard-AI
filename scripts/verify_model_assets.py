@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from backend.blotguard.core.config import load_runtime_config
+from backend.blotguard.domain import resnet18_c_profile
 
 
 def sha256(path: Path) -> str:
@@ -29,6 +30,17 @@ def main() -> int:
         ("detector", config.detector),
         ("localizer", config.localizer),
     ):
+        if name == "detector" and config.detector_backend == "resnet18_c":
+            checkpoint = config.resnet18_c_checkpoint
+            if checkpoint is None or not checkpoint.is_file():
+                print(f"MISSING detector.resnet18_c: {checkpoint}")
+                failed = True
+            elif sha256(checkpoint) != resnet18_c_profile.WEIGHT_SHA256:
+                print(f"INVALID detector.resnet18_c SHA-256: {checkpoint}")
+                failed = True
+            else:
+                print(f"OK detector.resnet18_c: {checkpoint}")
+            continue
         if not model.enabled:
             print(f"SKIP {name}: disabled")
             continue

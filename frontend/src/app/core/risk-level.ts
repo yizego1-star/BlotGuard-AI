@@ -1,4 +1,4 @@
-import { RiskLevel } from './services/task.service';
+import { RiskLevel, TaskPrediction } from './services/task.service';
 
 export type RiskFilter = 'all' | RiskLevel;
 
@@ -19,12 +19,21 @@ export function riskLevelForScore(score: number): RiskLevel {
 
 export function riskLabel(level: RiskLevel | null | undefined): string {
   switch (level) {
-    case 'very_high': return '高置信生成';
-    case 'high': return '高疑似生成';
-    case 'medium': return '不确定';
-    case 'low': return '高疑似真实';
-    case 'very_low': return '高置信真实';
+    case 'very_high': return '极高风险';
+    case 'high': return '高风险';
+    case 'medium': return '中风险';
+    case 'low': return '低风险';
+    case 'very_low': return '极低风险';
     default: return '待分析';
+  }
+}
+
+export function predictionLabel(prediction: TaskPrediction | null): string {
+  switch (prediction) {
+    case 'generated': return '疑似 AI 生成';
+    case 'original': return '疑似真实';
+    case 'not_applicable': return '不适用';
+    default: return '无判定';
   }
 }
 

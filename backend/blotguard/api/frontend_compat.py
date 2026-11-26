@@ -14,6 +14,7 @@ from flask import Blueprint, current_app, g, request, send_file, jsonify
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
 from backend.blotguard.core.errors import AppError
+from backend.blotguard.domain import resnet18_c_profile
 from backend.blotguard.domain.contracts import SCORE_SEMANTICS, TaskStatus
 from backend.blotguard.domain.risk import (
     RISK_LEVEL_LABELS,
@@ -104,13 +105,6 @@ def _artifact_url(
     return None if artifact is None else artifact["url"]
 
 
-def _report_available(task: dict[str, Any]) -> bool:
-    return any(
-        artifact.get("kind") == "report"
-        for artifact in task.get("artifacts", [])
-    )
-
-
 def _conclusion(
     task: dict[str, Any], score: float | None, risk_level: str | None
 ) -> str:
@@ -123,6 +117,9 @@ def _conclusion(
             "也未生成真假风险分数。"
         )
     if score is not None:
+        weight_sha256 = (task.get("model") or {}).get("weight_sha256")
+        if weight_sha256 == resnet18_c_profile.WEIGHT_SHA256:
+            return f"五级风险为{RISK_LEVEL_LABELS[risk_level]}。请结合原始实验数据人工复核。"
         return (
             f"实验性五级风险为 {RISK_LEVEL_LABELS[risk_level]}；当前模型对 "
             "DDPM/Pix2Pix 的区分能力"
@@ -132,6 +129,16 @@ def _conclusion(
 
 
 def _summary(task: dict[str, Any]) -> dict[str, Any]:
+    result_summary = task.get("summary") or {}
+    model = task.get("model") or {}
+    first_item = _first_item(task)
+    score = result_summary.get("score_generated")
+    prediction = result_summary.get("prediction")
+    if prediction == "not_applicable":
+        first_item = next(
+            (item for item in task["items"] if item.get("prediction") == prediction),
+            first_item,
+        )
     return {
         "task_id": task["task_id"],
         "file_name": task["input"]["filename"],
@@ -142,6 +149,14 @@ def _summary(task: dict[str, Any]) -> dict[str, Any]:
         "progress": _progress(task),
         "created_at": task["created_at"],
         "completed_at": task.get("completed_at"),
+        "score_generated": score,
+        "prediction": prediction,
+        "risk_level": result_summary.get("risk_level"),
+        "applicable": score is not None,
+        "domain_message": first_item.get("domain_message") if first_item else None,
+        "threshold": model.get("threshold"),
+        "model_version": model.get("version"),
+        "report_available": task["report_available"],
         "error_message": (
             (task.get("error") or {}).get("message")
             if task.get("error")
@@ -193,13 +208,12 @@ def _result(task: dict[str, Any]) -> dict[str, Any]:
     first_item = _first_item(task)
     items = [_item_result(item) for item in task.get("items", [])]
     result_summary = task.get("summary") or {}
-    score = result_summary.get("score_generated")
-    risk_level = result_summary.get("risk_level")
     model = task.get("model") or {}
     summary = _summary(task)
+    score = summary["score_generated"]
+    risk_level = summary["risk_level"]
     mask_url = _artifact_url(first_item, "mask", "mask_overlay")
     mask_available = any(item["mask_available"] for item in items)
-    report_available = _report_available(task)
     return {
         **summary,
         # Keep the contract names and the current frontend service aliases
@@ -215,35 +229,31 @@ def _result(task: dict[str, Any]) -> dict[str, Any]:
             None if mask_available else "当前版本不提供区域定位"
         ),
         "overall_score": score,
-        "score_generated": score,
         "score_semantics": SCORE_SEMANTICS if score is not None else None,
-        "prediction": result_summary.get("prediction"),
-        "applicable": score is not None,
         "domain_label": (
             "western_blot" if score is not None else "non_western_blot"
         ),
-        "domain_message": (
-            first_item.get("domain_message") if first_item else None
-        ),
-        "threshold": model.get("threshold"),
         "overall_risk": risk_level,
-        "risk_level": risk_level,
         "risk_level_label": (
             RISK_LEVEL_LABELS.get(risk_level) if risk_level else None
         ),
-        "risk_level_semantics": RISK_LEVEL_SEMANTICS,
-        "risk_level_version": RISK_LEVEL_VERSION,
-        "risk_level_is_experimental": True,
+        "risk_level_semantics": result_summary.get(
+            "risk_level_semantics", RISK_LEVEL_SEMANTICS
+        ),
+        "risk_level_version": result_summary.get(
+            "risk_level_version", RISK_LEVEL_VERSION
+        ),
+        "risk_level_is_experimental": result_summary.get(
+            "risk_level_is_experimental", True
+        ),
         "suspect_regions": [],
         "model_probabilities": [],
-        "model_version": model.get("version"),
         "weight_sha256": model.get("weight_sha256"),
         "device": model.get("device"),
         "is_mock": bool(model.get("is_mock", False)),
-        "report_available": report_available,
         "report_url": (
             f'/api/tasks/{task["task_id"]}/report'
-            if report_available
+            if summary["report_available"]
             else None
         ),
         "processing_time": _processing_time(task),

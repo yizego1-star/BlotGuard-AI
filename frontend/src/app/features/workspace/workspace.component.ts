@@ -1,10 +1,9 @@
-import { Component, signal } from '@angular/core';
+import { Component, OnDestroy, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpEventType } from '@angular/common/http';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
-import { MatSnackBarModule, MatSnackBar } from '@angular/material/snack-bar';
 import { MatDialogModule, MatDialog } from '@angular/material/dialog';
 import { UploadService } from '../../core/services/upload.service';
 import { UploadSuccessDialogComponent } from '../../upload-success-dialog/upload-success-dialog.component';
@@ -44,25 +43,26 @@ function saveHistory(records: UploadRecord[]): void {
     MatButtonModule,
     MatIconModule,
     MatProgressBarModule,
-    MatSnackBarModule,
     MatDialogModule,
   ],
   templateUrl: './workspace.component.html',
   styleUrl: './workspace.component.scss',
 })
-export class WorkspaceComponent {
-  uploadProgress = signal(0);
-  uploadStatus = signal<'idle' | 'uploading' | 'processing' | 'success' | 'error'>('idle');
-  uploadPhaseText = signal('');
+export class WorkspaceComponent implements OnDestroy {
+  readonly uploadProgress = signal<number | null>(null);
+  readonly uploadStatus = signal<'idle' | 'uploading' | 'success' | 'error'>('idle');
+  readonly uploadError = signal('');
+  readonly selectedFile = signal<File | null>(null);
+  readonly previewUrl = signal('');
   isDragOver = signal(false);
 
   private readonly ALLOWED_EXTENSIONS = ['.pdf', '.docx', '.jpg', '.jpeg', '.png', '.tiff', '.tif'];
+  readonly acceptedFileTypes = this.ALLOWED_EXTENSIONS.join(',');
   readonly maxFileSizeMB = 30;
   private readonly MAX_FILE_SIZE = this.maxFileSizeMB * 1024 * 1024;
 
   constructor(
     private uploadService: UploadService,
-    private snackBar: MatSnackBar,
     private dialog: MatDialog,
   ) {}
 
@@ -71,9 +71,12 @@ export class WorkspaceComponent {
     event.stopPropagation();
     this.isDragOver.set(false);
 
+    if (this.uploadStatus() === 'uploading') return;
+
     const files = event.dataTransfer?.files;
     if (files && files.length > 0) {
       const file = files[0];
+      if (this.uploadStatus() !== 'idle') this.resetUpload();
       if (this.validateFile(file)) {
         this.startUpload(file);
       }
@@ -106,20 +109,12 @@ export class WorkspaceComponent {
     const fileName = file.name.toLowerCase();
     const hasValidExt = this.ALLOWED_EXTENSIONS.some(ext => fileName.endsWith(ext));
     if (!hasValidExt) {
-      this.snackBar.open(
-        `不支持的文件格式，请上传：${this.ALLOWED_EXTENSIONS.join('、')}`,
-        '关闭',
-        { duration: 4000 }
-      );
+      this.uploadError.set(`不支持的文件格式，请上传：${this.ALLOWED_EXTENSIONS.join('、')}`);
       return false;
     }
 
     if (file.size > this.MAX_FILE_SIZE) {
-      this.snackBar.open(
-        `文件过大（${this.formatFileSize(file.size)}），最大允许 ${this.maxFileSizeMB}MB`,
-        '关闭',
-        { duration: 4000 }
-      );
+      this.uploadError.set(`文件过大（${this.formatFileSize(file.size)}），最大允许 ${this.maxFileSizeMB}MB`);
       return false;
     }
 
@@ -127,36 +122,33 @@ export class WorkspaceComponent {
   }
 
   private startUpload(file: File): void {
-    this.uploadProgress.set(0);
+    this.clearPreview();
+    this.selectedFile.set(file);
+    if (/\.(jpe?g|png|tiff?)$/i.test(file.name)) {
+      this.previewUrl.set(URL.createObjectURL(file));
+    }
+    this.uploadError.set('');
+    this.uploadProgress.set(null);
     this.uploadStatus.set('uploading');
-    this.uploadPhaseText.set('正在上传...');
 
     this.uploadService.uploadFile(file).subscribe({
       next: (event) => {
         if (event.type === HttpEventType.UploadProgress) {
-          // 进度最多显示到 90%，100% 保留给服务器确认
-          const raw = event.total
-            ? Math.round((90 * event.loaded) / event.total)
-            : this.uploadProgress();
-          const capped = Math.min(raw, 90);
-          this.uploadProgress.set(Math.max(this.uploadProgress(), capped));
+          if (event.total) this.uploadProgress.set(Math.floor((100 * event.loaded) / event.total));
         } else if (event.type === HttpEventType.Response && event.body) {
           this.handleUploadSuccess(file, event.body.task_id);
         }
       },
       error: (err) => {
         this.uploadStatus.set('error');
-        this.uploadPhaseText.set('');
         const message = err?.error?.message || err?.message || '上传失败，请检查网络连接';
-        this.snackBar.open(message, '关闭', { duration: 6000 });
+        this.uploadError.set(message);
       },
     });
   }
 
   private handleUploadSuccess(file: File, taskId: string): void {
-    this.uploadProgress.set(100);
     this.uploadStatus.set('success');
-    this.uploadPhaseText.set('');
 
     // 记录到上传历史
     const history = loadHistory();
@@ -169,9 +161,28 @@ export class WorkspaceComponent {
     saveHistory(history);
 
     this.dialog.open(UploadSuccessDialogComponent, {
-      data: { fileName: file.name, taskId },
+      data: { fileName: file.name, taskId, previewFile: this.previewUrl() ? file : undefined },
       disableClose: true,
+    }).afterClosed().subscribe((action) => {
+      if (action === 'continue') this.resetUpload();
     });
+  }
+
+  clearPreview(): void {
+    const url = this.previewUrl();
+    if (url) URL.revokeObjectURL(url);
+    this.previewUrl.set('');
+  }
+
+  resetUpload(): void {
+    this.clearPreview();
+    this.selectedFile.set(null);
+    this.uploadError.set('');
+    this.uploadStatus.set('idle');
+  }
+
+  ngOnDestroy(): void {
+    this.clearPreview();
   }
 
   formatFileSize(bytes: number): string {

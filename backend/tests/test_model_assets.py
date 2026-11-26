@@ -6,6 +6,7 @@ from pathlib import Path
 import yaml
 
 from backend.blotguard.core.config import PROJECT_ROOT, load_runtime_config
+from backend.blotguard.domain import resnet18_c_profile
 
 
 def test_manifest_matches_default_config():
@@ -23,6 +24,9 @@ def test_manifest_matches_default_config():
     assert config.segment.lora_weight == (
         weights_root / manifest["artifacts"]["localizer_lora"]["path"]
     )
+    detail = manifest["artifacts"]["detector_resnet18_c"]
+    assert config.resnet18_c_checkpoint == weights_root / detail["path"]
+    assert detail["sha256"] == resnet18_c_profile.WEIGHT_SHA256
 
 
 def test_smoke_fixture_is_stable():

@@ -31,39 +31,39 @@ import {
     <div class="gallery-page">
       <header class="gallery-header">
         <h1>样本图库</h1>
-        <p class="subtitle">模型团队提供的 25 张 Western Blot 样本及检测结果</p>
+        <p class="subtitle">25 张 Western Blot 历史样本及 SAM ViT-B + LoRA 检测结果</p>
         <p class="experimental-note">五级风险为实验性结果；真实标签与模型预测分别展示。</p>
       </header>
 
-      <!-- 置信度分层过滤 -->
+      <!-- 风险等级过滤 -->
       <div class="filter-bar">
         <mat-button-toggle-group [ngModel]="filterType()" (ngModelChange)="filterType.set($event)"
                                  hideSingleSelectionIndicator>
           <mat-button-toggle value="all">全部 ({{ samples.length }})</mat-button-toggle>
           <mat-button-toggle value="very_high">
-            高置信生成 ({{ veryHighCount() }})
+            极高风险 ({{ veryHighCount() }})
           </mat-button-toggle>
           <mat-button-toggle value="high">
-            高疑似生成 ({{ highCount() }})
+            高风险 ({{ highCount() }})
           </mat-button-toggle>
           <mat-button-toggle value="medium">
-            不确定 ({{ mediumCount() }})
+            中风险 ({{ mediumCount() }})
           </mat-button-toggle>
           <mat-button-toggle value="low">
-            高疑似真实 ({{ lowCount() }})
+            低风险 ({{ lowCount() }})
           </mat-button-toggle>
           <mat-button-toggle value="very_low">
-            高置信真实 ({{ veryLowCount() }})
+            极低风险 ({{ veryLowCount() }})
           </mat-button-toggle>
         </mat-button-toggle-group>
       </div>
 
       <div class="tier-legend">
-        <span class="legend-item"><span class="dot high"></span>高置信生成 (&ge;67.2%)</span>
-        <span class="legend-item"><span class="dot suspected"></span>高疑似生成 (47.0%~67.2%)</span>
-        <span class="legend-item"><span class="dot uncertain"></span>不确定 (23.7%~47.0%)</span>
-        <span class="legend-item"><span class="dot likely-real"></span>高疑似真实 (11.9%~23.7%)</span>
-        <span class="legend-item"><span class="dot high-real"></span>高置信真实 (&lt;11.9%)</span>
+        <span class="legend-item"><span class="dot high"></span>极高风险 (&ge;67.2%)</span>
+        <span class="legend-item"><span class="dot suspected"></span>高风险 (47.0%~67.2%)</span>
+        <span class="legend-item"><span class="dot uncertain"></span>中风险 (23.7%~47.0%)</span>
+        <span class="legend-item"><span class="dot likely-real"></span>低风险 (11.9%~23.7%)</span>
+        <span class="legend-item"><span class="dot high-real"></span>极低风险 (&lt;11.9%)</span>
       </div>
 
       <div class="gallery-grid">

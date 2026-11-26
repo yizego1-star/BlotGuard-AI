@@ -61,6 +61,8 @@ class RuntimeConfig:
     auth_registration_enabled: bool
     detector: ModelConfig
     localizer: ModelConfig
+    detector_backend: str = "sam"
+    resnet18_c_checkpoint: Path | None = None
 
     @property
     def detect(self) -> ModelConfig:
@@ -148,6 +150,10 @@ def load_runtime_config(config_path: str | Path | None = None) -> RuntimeConfig:
     inference_mode = os.environ.get(
         "BLOTGUARD_INFERENCE_MODE", str(inference.get("mode", "real"))
     )
+    detector_backend = os.environ.get(
+        "BLOTGUARD_DETECTOR_BACKEND", str(inference.get("detector_backend", "sam"))
+    )
+    resnet18_c_checkpoint = inference.get("resnet18_c_checkpoint")
     device = os.environ.get(
         "BLOTGUARD_DEVICE", str(inference.get("device", "auto"))
     )
@@ -171,6 +177,8 @@ def load_runtime_config(config_path: str | Path | None = None) -> RuntimeConfig:
         raise ValueError("execution_mode must be 'inline' or 'thread'")
     if inference_mode not in {"real", "mock"}:
         raise ValueError("inference mode must be 'real' or 'mock'")
+    if detector_backend not in {"sam", "resnet18_c"}:
+        raise ValueError("detector backend must be 'sam' or 'resnet18_c'")
     if not auth_secret_key.strip():
         raise ValueError("auth secret key must not be empty")
     if auth_token_ttl_seconds <= 0:
@@ -201,4 +209,10 @@ def load_runtime_config(config_path: str | Path | None = None) -> RuntimeConfig:
         auth_registration_enabled=auth_registration_enabled,
         detector=_model_config(project_root, inference["detector"]),
         localizer=_model_config(project_root, inference["localizer"]),
+        detector_backend=detector_backend,
+        resnet18_c_checkpoint=(
+            _resolve_path(project_root, resnet18_c_checkpoint)
+            if resnet18_c_checkpoint is not None
+            else None
+        ),
     )

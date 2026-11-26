@@ -18,12 +18,7 @@ import { FormsModule } from '@angular/forms';
   standalone: true,
   imports: [CommonModule, MatSliderModule, MatIconModule, MatButtonModule, FormsModule],
   template: `
-    <div class="toolbar-container">
-      <h4 class="toolbar-title">
-        <mat-icon>tune</mat-icon>
-        法医工具箱
-      </h4>
-
+    <div>
       <!-- 亮度 -->
       <div class="slider-group">
         <label>
@@ -32,7 +27,7 @@ import { FormsModule } from '@angular/forms';
           <span class="value">{{ brightness() }}%</span>
         </label>
         <mat-slider min="0" max="200" step="1" [discrete]="true">
-          <input matSliderThumb [ngModel]="brightness()" (ngModelChange)="onBrightnessChange($event)" />
+          <input matSliderThumb aria-label="亮度" [ngModel]="brightness()" (ngModelChange)="onBrightnessChange($event)" />
         </mat-slider>
       </div>
 
@@ -44,7 +39,7 @@ import { FormsModule } from '@angular/forms';
           <span class="value">{{ contrast() }}%</span>
         </label>
         <mat-slider min="0" max="200" step="1" [discrete]="true">
-          <input matSliderThumb [ngModel]="contrast()" (ngModelChange)="onContrastChange($event)" />
+          <input matSliderThumb aria-label="对比度" [ngModel]="contrast()" (ngModelChange)="onContrastChange($event)" />
         </mat-slider>
       </div>
 
@@ -57,14 +52,9 @@ import { FormsModule } from '@angular/forms';
             <span class="value">{{ maskOpacityPercent() }}%</span>
           </label>
           <mat-slider min="0" max="100" step="1" [discrete]="true">
-            <input matSliderThumb [ngModel]="maskOpacityPercent()" (ngModelChange)="onMaskOpacityChange($event)" />
+            <input matSliderThumb aria-label="掩码透明度" [ngModel]="maskOpacityPercent()" (ngModelChange)="onMaskOpacityChange($event)" />
           </mat-slider>
         </div>
-      } @else {
-        <p class="no-mask-hint">
-          <mat-icon>info</mat-icon>
-          整图检测模式：仅提供亮度、对比度和缩放查看
-        </p>
       }
 
       <!-- 重置按钮 -->
@@ -75,22 +65,6 @@ import { FormsModule } from '@angular/forms';
     </div>
   `,
   styles: [`
-    .toolbar-container {
-      padding: 16px;
-      background: #fafafa;
-      border-radius: 8px;
-      border: 1px solid #e0e0e0;
-    }
-
-    .toolbar-title {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin: 0 0 16px;
-      font-size: 0.95rem;
-      color: #333;
-    }
-
     .slider-group {
       margin-bottom: 16px;
 
@@ -99,13 +73,13 @@ import { FormsModule } from '@angular/forms';
         align-items: center;
         gap: 6px;
         font-size: 0.82rem;
-        color: #555;
+        color: var(--review-muted);
         margin-bottom: 4px;
 
         .value {
           margin-left: auto;
           font-weight: 500;
-          color: #1976d2;
+          color: var(--mat-sys-primary);
         }
 
         mat-icon {
@@ -118,23 +92,6 @@ import { FormsModule } from '@angular/forms';
       mat-slider {
         width: 100%;
       }
-    }
-
-    .no-mask-hint {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 0.78rem;
-      color: #9e9e9e;
-      padding: 8px 10px;
-      background: #f5f5f5;
-      border-radius: 6px;
-      margin: 0 0 16px;
-    }
-    .no-mask-hint mat-icon {
-      font-size: 16px;
-      width: 16px;
-      height: 16px;
     }
 
     .reset-btn {

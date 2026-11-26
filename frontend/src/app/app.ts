@@ -1,4 +1,7 @@
-import { Component, signal } from '@angular/core';
+import { Component, inject, linkedSignal } from '@angular/core';
+import { BreakpointObserver } from '@angular/cdk/layout';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { map } from 'rxjs';
 import { RouterOutlet, RouterLink, RouterLinkActive } from '@angular/router';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatSidenavModule } from '@angular/material/sidenav';
@@ -23,7 +26,11 @@ import { AuthService } from './core/services/auth.service';
   styleUrl: './app.scss',
 })
 export class App {
-  sidenavOpen = signal(true);
+  readonly compactNav = toSignal(
+    inject(BreakpointObserver).observe('(max-width: 950px)').pipe(map(({ matches }) => matches)),
+    { requireSync: true },
+  );
+  readonly sidenavOpen = linkedSignal(() => !this.compactNav());
 
   constructor(private authService: AuthService) {}
 
@@ -37,6 +44,10 @@ export class App {
 
   toggleSidenav(): void {
     this.sidenavOpen.update((v) => !v);
+  }
+
+  closeCompactNav(): void {
+    if (this.compactNav()) this.sidenavOpen.set(false);
   }
 
   logout(): void {

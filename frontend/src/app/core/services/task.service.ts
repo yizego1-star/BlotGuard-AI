@@ -1,6 +1,9 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, timer, switchMap, takeWhile, tap, map, Subject, takeUntil } from 'rxjs';
+import { Observable, timer, exhaustMap, switchMap, takeWhile, map, Subject, takeUntil } from 'rxjs';
+
+export type RiskLevel = 'very_low' | 'low' | 'medium' | 'high' | 'very_high';
+export type TaskPrediction = 'generated' | 'original' | 'not_applicable';
 
 /**
  * 任务状态响应（对应 /api/tasks/{task_id}）
@@ -8,19 +11,26 @@ import { Observable, timer, switchMap, takeWhile, tap, map, Subject, takeUntil }
 export interface TaskStatus {
   task_id: string;
   file_name: string;
-  file_size: number;
+  file_type: string | null;
+  file_size: number | null;
   status: 'pending' | 'processing' | 'completed' | 'failed';
   progress: number;       // 0~100
   created_at: string;
   completed_at: string | null;
   error_message: string | null;
+  score_generated: number | null;
+  prediction: TaskPrediction | null;
+  risk_level: RiskLevel | null;
+  applicable: boolean;
+  domain_message: string | null;
+  threshold: number | null;
+  model_version: string | null;
+  report_available: boolean;
 }
 
 export interface TaskListResponse {
   tasks: TaskStatus[];
 }
-
-export type RiskLevel = 'very_low' | 'low' | 'medium' | 'high' | 'very_high';
 
 export interface TaskResultItem {
   error: { code: string; message: string } | null;
@@ -33,7 +43,7 @@ export interface TaskResultItem {
   height: number;
   score_generated: number | null;
   risk_level: RiskLevel | null;
-  prediction: 'generated' | 'original' | 'not_applicable';
+  prediction: TaskPrediction | null;
   applicable: boolean;
   domain_label: 'western_blot' | 'non_western_blot';
   domain_message: string | null;
@@ -46,26 +56,18 @@ export interface TaskResultItem {
 /**
  * 检测结果响应（对应 /api/tasks/{task_id}/result）
  */
-export interface TaskResult {
-  task_id: string;
+export interface TaskResult extends TaskStatus {
   filename: string;
   original_image_url: string;
   mask_available: boolean;
   mask_image_url: string | null;
   localization_message: string | null;
   overall_score: number | null; // 非 Western Blot 时不产生分数
-  score_generated: number | null;
   score_semantics: 'uncalibrated_sigmoid_risk_score' | null;
-  prediction: 'generated' | 'original' | 'not_applicable' | null;
-  applicable: boolean;
   domain_label: 'western_blot' | 'non_western_blot';
-  domain_message: string | null;
-  threshold: number | null;
-  risk_level: RiskLevel | null;
   risk_level_semantics: 'experimental_class_balanced_calibrated_risk';
-  risk_level_version: 'experimental-platt-balanced-v1';
+  risk_level_version: string;
   risk_level_is_experimental: true;
-  model_version: string | null;
   weight_sha256: string | null;
   device: string | null;
   processing_time: number | null; // 秒
@@ -82,7 +84,6 @@ export interface TaskResult {
   }[];
   image_count: number;
   items: TaskResultItem[];
-  report_available: boolean;
   report_url: string | null;
 }
 
@@ -126,7 +127,7 @@ export class TaskService {
    */
   pollTaskStatus(taskId: string, stop$?: Subject<void>): Observable<TaskStatus> {
     const poll$ = timer(0, this.POLL_INTERVAL).pipe(
-      switchMap(() => this.getTaskStatus(taskId)),
+      exhaustMap(() => this.getTaskStatus(taskId)),
       takeWhile(
         (status) => status.status !== 'completed' && status.status !== 'failed',
         true // 包含最后一次（completed/failed）

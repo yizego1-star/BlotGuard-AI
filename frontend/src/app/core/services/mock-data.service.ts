@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { RiskLevel } from './task.service';
+import { RiskLevel, TaskResult } from './task.service';
 
 export interface SuspectRegion {
   id: number;
@@ -25,6 +25,7 @@ export interface DetectionImage {
   maskImageUrl: string | null;
   localizationMessage: string;
   scoreGenerated: number | null;
+  prediction: TaskResult['prediction'];
   riskLevel: RiskLevel | null;
   applicable: boolean;
   domainMessage: string;
@@ -45,6 +46,8 @@ export interface DetectionResult {
   domainMessage: string;
   riskLevelIsExperimental: true;
   modelVersion: string;
+  threshold: number | null;
+  reportAvailable: boolean;
   processingTime: number;
   suspectRegions: SuspectRegion[];
   modelProbabilities: ModelProbability[];
@@ -165,6 +168,8 @@ export class MockDataService {
       domainMessage: '输入通过 Western Blot 图像域预检',
       riskLevelIsExperimental: true,
       modelVersion: entry.modelVersion,
+      threshold: null,
+      reportAvailable: false,
       processingTime: 8.3,
       suspectRegions: [],
       modelProbabilities: [],
@@ -179,6 +184,7 @@ export class MockDataService {
         maskImageUrl: null,
         localizationMessage: '当前版本仅提供整图风险判断',
         scoreGenerated: entry.scoreGenerated,
+        prediction: entry.prediction,
         riskLevel: riskLevelForScore(entry.scoreGenerated),
         applicable: true,
         domainMessage: '输入通过 Western Blot 图像域预检',

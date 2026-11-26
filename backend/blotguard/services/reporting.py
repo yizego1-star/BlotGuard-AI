@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
@@ -23,6 +24,7 @@ from reportlab.platypus import (
 )
 
 from backend.blotguard.core.config import RuntimeConfig
+from backend.blotguard.domain import resnet18_c_profile
 from backend.blotguard.domain.risk import RISK_LEVEL_LABELS, risk_level_for_score
 from .storage import LocalStorage
 
@@ -74,6 +76,7 @@ class ReportService:
             bottomMargin=18 * mm,
             title=self.config.report_title,
         )
+        model = task.get("model") or {}
         story = [
             Paragraph(self.config.report_title, title),
             Spacer(1, 6 * mm),
@@ -85,13 +88,15 @@ class ReportService:
                 "不能单独作为认定学术不端的依据。",
                 body,
             ),
-            Spacer(1, 3 * mm),
-            Paragraph(
-                "五级风险为实验性结果；当前模型对 DDPM/Pix2Pix 的区分能力仍待改进。",
-                body,
-            ),
         ]
-        if (task.get("model") or {}).get("is_mock"):
+        if model:
+            risk_note = (
+                "五级风险用于辅助复核。二分类判定采用报告中记录的阈值。"
+                if model.get("weight_sha256") == resnet18_c_profile.WEIGHT_SHA256
+                else "五级风险为实验性结果；当前模型对 DDPM/Pix2Pix 的区分能力仍待改进。"
+            )
+            story.extend([Spacer(1, 3 * mm), Paragraph(risk_note, body)])
+        if model.get("is_mock"):
             story.extend(
                 [
                     Spacer(1, 3 * mm),
@@ -130,13 +135,17 @@ class ReportService:
 
     def _task_table(self, task: dict, style: ParagraphStyle) -> Table:
         model = task.get("model") or {}
+        threshold = model.get("threshold")
+        threshold_text = (
+            f"{threshold:.4%} ({threshold})" if threshold is not None else "未记录"
+        )
         rows = [
             ["任务编号", task["task_id"]],
             ["原始文件", task["input"]["filename"]],
             ["文件 SHA-256", task["input"]["sha256"]],
             ["模型版本", model.get("version", "未记录")],
             ["权重 SHA-256", model.get("weight_sha256", "未记录")],
-            ["判定阈值", str(model.get("threshold", "未记录"))],
+            ["判定阈值", threshold_text],
             ["生成时间", task.get("completed_at") or task.get("updated_at")],
         ]
         return self._table(rows, style, [34 * mm, 125 * mm])
@@ -163,7 +172,7 @@ class ReportService:
                     else "非 Western Blot / 无有效结果"
                 ),
                 "最高风险分数",
-                f"{score:.4f}" if score is not None else "-",
+                f"{score:.4%}" if score is not None else "-",
             ],
             [
                 "五级风险（实验性）",
@@ -176,7 +185,7 @@ class ReportService:
 
     def _item_table(self, item: dict, style: ParagraphStyle) -> Table:
         score = item.get("score_generated")
-        risk_level = risk_level_for_score(score)
+        risk_level = item.get("risk_level", risk_level_for_score(score))
         rows = [
             ["来源", item["source_name"]],
             ["页码", str(item.get("page_number") or "-")],
@@ -196,7 +205,7 @@ class ReportService:
             ],
             [
                 "AI 生成风险分数",
-                f"{score:.4f}" if score is not None else "-",
+                f"{score:.4%}" if score is not None else "-",
             ],
             [
                 "五级风险（实验性）",
@@ -213,7 +222,7 @@ class ReportService:
         header: bool = False,
     ) -> Table:
         wrapped = [
-            [Paragraph(str(cell), style) for cell in row] for row in rows
+            [Paragraph(escape(str(cell)), style) for cell in row] for row in rows
         ]
         table = Table(wrapped, colWidths=widths, repeatRows=1 if header else 0)
         commands = [

@@ -8,20 +8,10 @@ import { MatChipsModule } from '@angular/material/chips';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { Subject, catchError, forkJoin, map, of, switchMap, takeUntil } from 'rxjs';
+import { Subject, takeUntil } from 'rxjs';
 import { ReportService } from '../../core/services/report.service';
-import { RiskLevel, TaskService } from '../../core/services/task.service';
-import { riskBackground, riskForeground, riskLabel } from '../../core/risk-level';
-
-interface ReportTask {
-  id: string;
-  fileName: string;
-  fileSize: number;
-  uploadTime: string;
-  scoreGenerated: number | null;
-  riskLevel: RiskLevel | null;
-  applicable: boolean;
-}
+import { RiskLevel, TaskService, TaskStatus } from '../../core/services/task.service';
+import { predictionLabel, riskBackground, riskForeground, riskLabel } from '../../core/risk-level';
 
 @Component({
   selector: 'app-reports',
@@ -41,7 +31,7 @@ interface ReportTask {
       <header class="page-header">
         <h1>报告中心</h1>
         <p class="subtitle">集中查看和下载已完成任务的检测报告</p>
-        <p class="experimental-note">五级风险为实验性结果；DDPM/Pix2Pix 区分能力仍待改进。</p>
+        <p class="experimental-note">五级风险用于辅助人工复核。</p>
       </header>
 
       <section class="entry-note">
@@ -59,9 +49,14 @@ interface ReportTask {
       </section>
 
       @if (loading()) {
-        <div class="loading-state">
+        <div class="loading-state" role="status">
           <mat-spinner diameter="40"></mat-spinner>
-          <p>正在同步真实任务状态...</p>
+          <p>正在读取检测报告…</p>
+        </div>
+      } @else if (loadError()) {
+        <div class="empty-state" role="alert">
+          <p>{{ loadError() }}</p>
+          <button mat-stroked-button (click)="loadReports()">重试</button>
         </div>
       } @else if (completedTasks().length === 0) {
         <div class="empty-state">
@@ -71,43 +66,49 @@ interface ReportTask {
         </div>
       } @else {
         <div class="report-grid">
-          @for (task of completedTasks(); track task.id) {
+          @for (task of completedTasks(); track task.task_id) {
             <mat-card class="report-card">
               <mat-card-header>
                 <mat-icon mat-card-avatar class="report-avatar">
-                  {{ isPdf(task.fileName) ? 'picture_as_pdf' : 'image' }}
+                  {{ task.file_type === 'pdf' ? 'picture_as_pdf' : task.file_type === 'docx' ? 'description' : 'image' }}
                 </mat-icon>
-                <mat-card-title class="report-title">{{ task.fileName }}</mat-card-title>
-                <mat-card-subtitle>{{ task.uploadTime }}</mat-card-subtitle>
+                <mat-card-title class="report-title">{{ task.file_name }}</mat-card-title>
+                <mat-card-subtitle>{{ task.created_at | date:'yyyy-MM-dd HH:mm' }}</mat-card-subtitle>
               </mat-card-header>
 
               <mat-card-content>
                 <div class="report-meta">
-                  @if (task.applicable) {
-                    <mat-chip [style.backgroundColor]="getRiskBgColor(task.riskLevel)">
-                      {{ getRiskLabel(task.riskLevel) }}
+                  @if (task.score_generated != null) {
+                    <strong class="score-display" [class.flagged]="task.prediction === 'generated'">
+                      {{ predictionLabel(task.prediction) }}
+                    </strong>
+                    <mat-chip [style.backgroundColor]="getRiskBgColor(task.risk_level)">
+                      {{ getRiskLabel(task.risk_level) }}
                     </mat-chip>
                     <span class="score-display">
-                      生成风险分数：
-                      <strong [style.color]="getScoreColor(task.riskLevel)">
-                        {{ (task.scoreGenerated! * 100).toFixed(1) }}%
+                      风险分数
+                      <strong [style.color]="getScoreColor(task.risk_level)">
+                        {{ task.score_generated | percent:'1.2-2' }}
                       </strong>
                     </span>
-                  } @else {
+                  } @else if (task.prediction === 'not_applicable') {
                     <mat-chip class="not-applicable-chip">非 Western Blot · 不适用</mat-chip>
                   }
                 </div>
+                @if (task.model_version) {
+                  <div class="task-model">{{ task.model_version }}</div>
+                }
               </mat-card-content>
 
               <mat-card-actions align="end">
-                <button mat-button (click)="viewDetail(task.id)" matTooltip="查看详情">
+                <button mat-button (click)="viewDetail(task.task_id)" matTooltip="查看详情">
                   <mat-icon>visibility</mat-icon>
                   详情
                 </button>
                 <button mat-button color="primary" (click)="downloadTaskReport(task)"
-                        [disabled]="downloadingId() === task.id" matTooltip="下载 PDF 报告">
+                        [disabled]="downloadingId() !== null" matTooltip="下载 PDF 报告">
                   <mat-icon>download</mat-icon>
-                  {{ downloadingId() === task.id ? '下载中...' : '下载报告' }}
+                  {{ downloadingId() === task.task_id ? '下载中...' : '下载报告' }}
                 </button>
               </mat-card-actions>
             </mat-card>
@@ -149,8 +150,10 @@ interface ReportTask {
     .report-title {
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px;
     }
-    .report-meta { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+    .report-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
     .score-display { font-size: 14px; }
+    .score-display.flagged { color: #92400e; }
+    .task-model { margin-top: 8px; font-size: 12px; overflow-wrap: anywhere; color: var(--mat-sys-on-surface-variant); }
     .not-applicable-chip { background: #fef3c7; color: #92400e; }
     @media (max-width: 720px) {
       .entry-note { align-items: stretch; flex-direction: column; }
@@ -160,8 +163,10 @@ interface ReportTask {
 })
 export class ReportsComponent implements OnInit, OnDestroy {
   loading = signal(true);
-  completedTasks = signal<ReportTask[]>([]);
+  loadError = signal('');
+  completedTasks = signal<TaskStatus[]>([]);
   downloadingId = signal<string | null>(null);
+  readonly predictionLabel = predictionLabel;
   private readonly destroy$ = new Subject<void>();
 
   constructor(
@@ -172,28 +177,22 @@ export class ReportsComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
-    this.taskService.listTasks().pipe(
-      switchMap(tasks => {
-        const completed = tasks.filter(task => task.status === 'completed');
-        if (!completed.length) return of([] as ReportTask[]);
-        return forkJoin(completed.map(status =>
-          this.taskService.getTaskResult(status.task_id).pipe(map(result => ({
-            id: status.task_id,
-            fileName: status.file_name,
-            fileSize: status.file_size || 0,
-            uploadTime: new Date(status.created_at).toLocaleString('zh-CN'),
-            scoreGenerated: result.score_generated,
-            riskLevel: result.risk_level,
-            applicable: result.applicable,
-          } satisfies ReportTask)), catchError(() => of(null))))
-        ).pipe(map(results => results.filter((task): task is ReportTask => task !== null)));
-      }),
-      catchError(() => of([] as ReportTask[])),
-      takeUntil(this.destroy$),
-    ).subscribe(tasks => {
-        this.completedTasks.set(tasks);
+    this.loadReports();
+  }
+
+  loadReports(): void {
+    this.loading.set(true);
+    this.loadError.set('');
+    this.taskService.listTasks().pipe(takeUntil(this.destroy$)).subscribe({
+      next: tasks => {
+        this.completedTasks.set(tasks.filter(task => task.status === 'completed' && task.report_available));
         this.loading.set(false);
-      });
+      },
+      error: err => {
+        this.loadError.set(err?.error?.message || '报告列表读取失败，请重试。');
+        this.loading.set(false);
+      },
+    });
   }
 
   ngOnDestroy(): void {
@@ -205,19 +204,15 @@ export class ReportsComponent implements OnInit, OnDestroy {
     this.router.navigate(['/workspace']);
   }
 
-  isPdf(fileName: string): boolean {
-    return fileName.toLowerCase().endsWith('.pdf');
-  }
-
   viewDetail(taskId: string): void {
     this.router.navigate(['/detection', taskId]);
   }
 
-  downloadTaskReport(task: ReportTask): void {
-    this.downloadingId.set(task.id);
-    this.reportService.downloadReport(task.id).subscribe({
+  downloadTaskReport(task: TaskStatus): void {
+    this.downloadingId.set(task.task_id);
+    this.reportService.downloadReport(task.task_id).subscribe({
       next: blob => {
-        this.reportService.triggerDownload(blob, `检测报告_${task.fileName}.pdf`);
+        this.reportService.triggerDownload(blob, `检测报告_${task.file_name}.pdf`);
         this.downloadingId.set(null);
         this.snackBar.open('报告下载成功', '关闭', { duration: 3000 });
       },

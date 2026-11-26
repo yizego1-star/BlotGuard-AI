@@ -24,6 +24,8 @@ auth:
 inference:
   mode: real
   device: auto
+  detector_backend: resnet18_c
+  resnet18_c_checkpoint: models/weights/detector/resnet18-c-e12-4183daad.pt
 
   detector:
     enabled: true

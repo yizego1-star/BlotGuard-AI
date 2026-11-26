@@ -16,14 +16,11 @@ from backend.blotguard.domain.contracts import (
     ItemStatus,
     ModelMetadata,
     SCORE_SEMANTICS,
+    TERMINAL_TASK_STATUSES,
     TaskStatus,
     device_from_runtime,
 )
-from backend.blotguard.domain.risk import (
-    RISK_LEVEL_SEMANTICS,
-    RISK_LEVEL_VERSION,
-    risk_level_for_score,
-)
+from backend.blotguard.domain.risk import risk_fields
 from backend.blotguard.core.errors import AppError, NotFoundError
 from .models import AnalysisItem, AnalysisTask, Artifact, Base, User, TaskOwner
 
@@ -141,6 +138,15 @@ class AnalysisRepository:
             owner = session.get(TaskOwner, task_id)
             if owner is None or owner.user_id != user_id:
                 raise NotFoundError("analysis task", task_id)
+
+    def unfinished_task_ids(self) -> list[str]:
+        statement = (
+            select(AnalysisTask.id)
+            .where(AnalysisTask.status.not_in(TERMINAL_TASK_STATUSES))
+            .order_by(AnalysisTask.created_at.asc())
+        )
+        with self.sessions() as session:
+            return list(session.scalars(statement))
 
     def set_task_status(
         self,
@@ -365,10 +371,7 @@ class AnalysisRepository:
                     SCORE_SEMANTICS if item.score_generated is not None else None
                 ),
                 "threshold": item.threshold,
-                "risk_level": risk_level_for_score(item.score_generated),
-                "risk_level_semantics": RISK_LEVEL_SEMANTICS,
-                "risk_level_version": RISK_LEVEL_VERSION,
-                "risk_level_is_experimental": True,
+                **risk_fields(item.score_generated, task.model_weight_sha256),
                 "mask_available": mask_available,
                 "mask_coverage": item.mask_coverage,
                 "localization_message": (
@@ -472,10 +475,7 @@ class AnalysisRepository:
                     )
                     else None
                 ),
-                "risk_level": risk_level_for_score(overall_score),
-                "risk_level_semantics": RISK_LEVEL_SEMANTICS,
-                "risk_level_version": RISK_LEVEL_VERSION,
-                "risk_level_is_experimental": True,
+                **risk_fields(overall_score, task.model_weight_sha256),
             },
             "items": items,
             "artifacts": [

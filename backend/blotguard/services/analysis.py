@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from backend.blotguard.core.config import RuntimeConfig
 from backend.blotguard.core.errors import AppError
-from backend.blotguard.domain.contracts import ItemStatus, TaskStatus
+from backend.blotguard.domain.contracts import TERMINAL_TASK_STATUSES, TaskStatus
 from backend.blotguard.inference.provider import (
     InferenceProvider,
     ModelUnavailableError,
@@ -85,9 +85,45 @@ class AnalysisService:
             self.executor.submit(self.run, task_id)
         return self.repository.task_detail(task_id)
 
+    def resume_unfinished_tasks(self) -> None:
+        for task_id in self.repository.unfinished_task_ids():
+            self.executor.submit(self.run, task_id)
+
     def run(self, task_id: str) -> None:
         try:
+            with self.storage.claim_task(task_id) as claimed:
+                if claimed:
+                    self._run_claimed_task(task_id)
+        except FileNotFoundError:
+            self._fail(task_id, "MISSING_UPLOAD", "找不到上传文件，请重新上传。")
+        except OSError as exc:
+            self._fail(task_id, "INTERNAL_ERROR", str(exc))
+
+    def _run_claimed_task(self, task_id: str) -> None:
+        try:
             task = self.repository.task_detail(task_id, include_paths=True)
+            if task["status"] in TERMINAL_TASK_STATUSES:
+                return
+            if task["status"] != TaskStatus.QUEUED:
+                report = next(
+                    (
+                        artifact for artifact in task["artifacts"]
+                        if artifact["kind"] == "report"
+                    ),
+                    None,
+                )
+                if (
+                    task["status"] == TaskStatus.REPORTING
+                    and report
+                    and self.storage.absolute(report["path"]).is_file()
+                ):
+                    self.repository.set_task_status(task_id, TaskStatus.SUCCEEDED)
+                else:
+                    self._fail(
+                        task_id, "TASK_INTERRUPTED", "服务重启中断了检测，请重新上传。"
+                    )
+                return
+
             extension = Path(task["source_path"]).suffix.lstrip(".").lower()
             self.repository.set_task_status(task_id, TaskStatus.EXTRACTING)
             images = self.extractor.extract(
@@ -185,11 +221,7 @@ class AnalysisService:
 
     def delete(self, task_id: str) -> None:
         task = self.repository.task_detail(task_id)
-        if task["status"] not in {
-            TaskStatus.SUCCEEDED,
-            TaskStatus.FAILED,
-            TaskStatus.CANCELLED,
-        }:
+        if task["status"] not in TERMINAL_TASK_STATUSES:
             raise AppError(
                 "TASK_NOT_TERMINAL",
                 "Only completed, failed, or cancelled tasks can be deleted",

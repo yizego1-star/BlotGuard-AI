@@ -1,18 +1,19 @@
 <!-- 应用顶部导航栏 -->
-<mat-toolbar color="primary" class="app-toolbar">
-  <button mat-icon-button (click)="toggleSidenav()">
+<mat-toolbar class="app-toolbar">
+  <button mat-icon-button (click)="toggleSidenav()" aria-label="导航菜单"
+          aria-controls="app-navigation" [attr.aria-expanded]="sidenavOpen()">
     <mat-icon>menu</mat-icon>
   </button>
   <div class="toolbar-logo">
     <mat-icon>fingerprint</mat-icon>
-    <span class="app-title">图像鉴伪检测系统</span>
+    <span class="app-title">BlotGuard‑AI</span>
   </div>
   <span class="spacer"></span>
 
   @if (isLoggedIn()) {
     <span class="username">
-      <mat-icon style="font-size:16px;width:16px;height:16px;vertical-align:middle;margin-right:4px">person</mat-icon>
-      {{ username() }}
+      <mat-icon>person</mat-icon>
+      <span>{{ username() }}</span>
     </span>
     <button mat-button (click)="logout()">
       <mat-icon>logout</mat-icon>
@@ -28,26 +29,25 @@
 
 <!-- 侧边导航 + 主内容区 -->
 <mat-sidenav-container class="app-container">
-  <mat-sidenav #sidenav mode="side" [opened]="sidenavOpen()">
-    <div class="nav-section-label">导航</div>
-    <mat-nav-list>
-      <a mat-list-item routerLink="/workspace" routerLinkActive="active" [routerLinkActiveOptions]="{exact: true}">
+  <mat-sidenav id="app-navigation" [mode]="compactNav() ? 'over' : 'side'" [(opened)]="sidenavOpen">
+    <mat-nav-list aria-label="主导航">
+      <a mat-list-item routerLink="/workspace" (click)="closeCompactNav()" routerLinkActive="active" ariaCurrentWhenActive="page" [routerLinkActiveOptions]="{exact: true}">
         <mat-icon matListItemIcon>cloud_upload</mat-icon>
         <span matListItemTitle>工作台</span>
       </a>
-      <a mat-list-item routerLink="/detection" routerLinkActive="active" [routerLinkActiveOptions]="{exact: false}">
+      <a mat-list-item routerLink="/detection" (click)="closeCompactNav()" routerLinkActive="active" ariaCurrentWhenActive="page" [routerLinkActiveOptions]="{exact: false}">
         <mat-icon matListItemIcon>biotech</mat-icon>
         <span matListItemTitle>鉴伪分析</span>
       </a>
-      <a mat-list-item routerLink="/queue" routerLinkActive="active" [routerLinkActiveOptions]="{exact: true}">
+      <a mat-list-item routerLink="/queue" (click)="closeCompactNav()" routerLinkActive="active" ariaCurrentWhenActive="page" [routerLinkActiveOptions]="{exact: true}">
         <mat-icon matListItemIcon>history</mat-icon>
         <span matListItemTitle>上传记录</span>
       </a>
-      <a mat-list-item routerLink="/gallery" routerLinkActive="active" [routerLinkActiveOptions]="{exact: true}">
+      <a mat-list-item routerLink="/gallery" (click)="closeCompactNav()" routerLinkActive="active" ariaCurrentWhenActive="page" [routerLinkActiveOptions]="{exact: true}">
         <mat-icon matListItemIcon>collections</mat-icon>
         <span matListItemTitle>样本图库</span>
       </a>
-      <a mat-list-item routerLink="/reports" routerLinkActive="active" [routerLinkActiveOptions]="{exact: true}">
+      <a mat-list-item routerLink="/reports" (click)="closeCompactNav()" routerLinkActive="active" ariaCurrentWhenActive="page" [routerLinkActiveOptions]="{exact: true}">
         <mat-icon matListItemIcon>picture_as_pdf</mat-icon>
         <span matListItemTitle>报告中心</span>
       </a>

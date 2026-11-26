@@ -1,44 +1,99 @@
-<div class="workspace-page">
-  <header class="page-header">
-    <h2>图像鉴伪工作台</h2>
-    <p class="subtitle">上传科研论文或图像文件，系统将自动检测 AI 生成伪造痕迹</p>
+<div class="review-page">
+  <header class="review-heading">
+    <h1>Western Blot 检测</h1>
+    <p>上传图像或论文，查看候选图像及其风险评分。</p>
   </header>
 
-  <!-- 拖拽上传区域 -->
-  <div class="dropzone"
-       [class.drag-over]="isDragOver()"
-       [class.uploading]="uploadStatus() === 'uploading'"
-       (drop)="onDrop($event)"
-       (dragover)="onDragOver($event)"
-       (dragleave)="onDragLeave($event)">
+  <div class="review-layout">
+    <section class="review-panel" aria-labelledby="preview-title">
+      <header class="review-panel-heading">
+        <h2 id="preview-title"><mat-icon>image</mat-icon> 原图预览</h2>
+      </header>
 
-    @if (uploadStatus() === 'uploading' || uploadStatus() === 'processing') {
-      <mat-icon class="upload-icon spinning">sync</mat-icon>
-      <p class="upload-text">{{ uploadPhaseText() || '正在上传...' }} {{ uploadProgress() }}%</p>
-      <mat-progress-bar mode="determinate" [value]="uploadProgress()"></mat-progress-bar>
-    } @else if (uploadStatus() === 'success') {
-      <mat-icon class="upload-icon success">check_circle</mat-icon>
-      <p class="upload-text">上传成功！文件已进入分析队列</p>
-      <button mat-stroked-button (click)="uploadStatus.set('idle')">继续上传</button>
-    } @else if (uploadStatus() === 'error') {
-      <mat-icon class="upload-icon error">error_outline</mat-icon>
-      <p class="upload-text error-text">上传失败</p>
-      <button mat-stroked-button (click)="uploadStatus.set('idle')">重新上传</button>
-    } @else {
-      <mat-icon class="upload-icon">cloud_upload</mat-icon>
-      <p class="upload-text">将文件拖拽到此处</p>
-      <p class="upload-hint">或者</p>
-      <input type="file" #fileInput hidden
-             accept=".pdf,.docx,.jpg,.jpeg,.png,.tiff"
-             (change)="onFileSelected($event)" />
-      <button mat-raised-button color="primary" (click)="fileInput.click()">
-        <mat-icon>folder_open</mat-icon>
-        选择文件
-      </button>
-      <p class="format-hint">支持格式：PDF / DOCX / JPG / PNG / TIFF</p>
-      <p class="format-hint">单个文件最大 {{ maxFileSizeMB }}MB</p>
-      <p class="format-hint">PDF 仅分析符合 Western Blot 特征的候选图；未找到时会提示裁剪后上传。</p>
-    }
+      <div class="upload-stage"
+           [class.drag-over]="isDragOver() && uploadStatus() !== 'uploading'"
+           (drop)="onDrop($event)"
+           (dragover)="onDragOver($event)"
+           (dragleave)="onDragLeave($event)">
+        <input type="file" #fileInput hidden
+               [accept]="acceptedFileTypes"
+               (change)="onFileSelected($event)" />
+
+        @if (uploadStatus() === 'idle') {
+          <div class="dropzone">
+            <mat-icon class="upload-icon">cloud_upload</mat-icon>
+            <p class="dropzone-title">拖拽文件到此处</p>
+            <p class="format-hint" id="upload-formats">
+              PDF、DOCX、JPG/JPEG、PNG、TIFF/TIF · 单文件最大 {{ maxFileSizeMB }} MB
+            </p>
+            <button mat-flat-button type="button" (click)="fileInput.click()"
+                    aria-describedby="upload-formats">
+              <mat-icon>folder_open</mat-icon>选择文件
+            </button>
+            @if (uploadError()) {
+              <p class="upload-error" role="alert">{{ uploadError() }}</p>
+            }
+          </div>
+        } @else if (previewUrl()) {
+          <img class="upload-preview" [src]="previewUrl()" alt="原始图像"
+               (error)="clearPreview()" />
+        } @else {
+          <div class="stage-message">
+            <mat-icon>description</mat-icon>
+            <p>检测完成后可查看候选图像。</p>
+          </div>
+        }
+      </div>
+
+      @if (uploadStatus() === 'idle') {
+        <p class="panel-footnote">PDF 仅检测符合 Western Blot 特征的候选图。</p>
+      }
+    </section>
+
+    <aside class="review-panel" aria-labelledby="upload-title">
+      <header class="review-panel-heading">
+        <h2 id="upload-title"><mat-icon>fact_check</mat-icon> 检测结果</h2>
+      </header>
+
+      <div class="review-section" aria-live="polite">
+        @switch (uploadStatus()) {
+          @case ('uploading') {
+            <p class="review-status">
+              <mat-icon>cloud_upload</mat-icon>
+              {{ uploadProgress() === 100 ? '等待服务器确认' : '正在上传' }}
+            </p>
+            @if (uploadProgress() !== null) {
+              <p class="review-note">文件上传 {{ uploadProgress() }}%</p>
+              <mat-progress-bar mode="determinate" [value]="uploadProgress() ?? 0" aria-label="文件上传进度" />
+            } @else {
+              <mat-progress-bar mode="indeterminate" aria-label="正在上传文件" />
+            }
+          }
+          @case ('success') {
+            <p class="review-status is-success"><mat-icon>check_circle</mat-icon> 已提交检测</p>
+            <button mat-stroked-button type="button" (click)="resetUpload()">继续上传</button>
+          }
+          @case ('error') {
+            <p class="review-status is-error"><mat-icon>error_outline</mat-icon> 上传失败</p>
+            <p class="upload-error" role="alert">{{ uploadError() }}</p>
+            <button mat-stroked-button type="button" (click)="resetUpload()">重新上传</button>
+          }
+          @default {
+            <p class="review-status"><mat-icon>schedule</mat-icon> 等待上传</p>
+            <p class="review-note">选择文件后自动提交检测。</p>
+          }
+        }
+      </div>
+
+      @if (selectedFile(); as file) {
+        <section class="review-section" aria-labelledby="file-title">
+          <h3 id="file-title">文件详情</h3>
+          <dl class="review-metadata">
+            <div><dt>文件名</dt><dd>{{ file.name }}</dd></div>
+            <div><dt>大小</dt><dd>{{ formatFileSize(file.size) }}</dd></div>
+          </dl>
+        </section>
+      }
+    </aside>
   </div>
-
 </div>

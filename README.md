@@ -2,7 +2,7 @@
 
 本目录已经包含一套可运行的蛋白印迹 AI 生成风险检测后端。系统以
 Flask 为 HTTP 边界，以 SQLAlchemy 保存任务元数据，以任务隔离目录保存上传
-文件、提取图片和报告，并通过现有 LoRA-SAM 研究代码执行整图检测。
+文件、提取图片和报告，通过 ResNet-18 细节版或 LoRA-SAM 执行整图检测。
 
 ## 已实现
 
@@ -63,6 +63,9 @@ AirPlay Receiver 通常占用的 `5000` 端口；前端开发服务器会自动�
 如需更换端口，可执行
 `BLOTGUARD_PORT=5100 BLOTGUARD_FRONTEND_PORT=4300 ./start.sh`。
 
+服务启动时会接回仍在排队的任务。已开始但中断的任务会在上传记录中提示重新上传。
+报告已落盘并登记的任务会恢复为已完成。共享同一任务目录的进程通过文件锁协调执行。
+
 ```bash
 python3.10 -m venv .venv
 source .venv/bin/activate
@@ -113,38 +116,50 @@ curl -H "Authorization: Bearer $BLOTGUARD_ACCESS_TOKEN" -OJ http://127.0.0.1:500
 
 ## 启用真实模型
 
-安装模型运行依赖：
+安装模型运行依赖。
 
 ```bash
 pip install -r requirements-model.txt
 ```
 
-将 SAM ViT-B 基础权重放到：
+真实模式默认使用通过 5,000 张封存图验收的 ResNet-18 C。由阶段一结果包
+`bc-round1-results.tar.gz` 解出 `bc-round1/C/best.pt`，安装到以下位置。
+
+```bash
+mkdir -p models/weights/detector
+install -m 644 bc-round1/C/best.pt models/weights/detector/resnet18-c-e12-4183daad.pt
+```
+
+C 的二分类阈值固定为 `0.00769696943461895`。模型接收 256×256 图像，
+较大或非方形的上传图片经双线性缩放后进入推理。报告保存实际版本和权重哈希。
+
+如需切换到 LoRA-SAM，设置 `BLOTGUARD_DETECTOR_BACKEND=sam` 后重启服务。
+SAM ViT-B 的基础权重路径如下。
 
 ```text
 models/weights/sam_vit_b_01ec64.pth
 ```
 
-当前 detector LoRA 权重来自材料目录中的全 12 层 `lorasam_blots20`：
+SAM detector LoRA 权重来自材料目录中的全 12 层 `lorasam_blots20`。
 
 ```text
 /Users/jamelee/graduate/project/sam_lora_aigc_detect/Ablation/lorasam_blots20/
   rank8-img_size512-vit_b-best_f1.pth
 ```
 
-复制后固定为：
+复制后使用下面的路径。
 
 ```text
 models/weights/detector/rank8-full12-img_size512-vit_b-blots20-best_f1.pth
 ```
 
-校验：
+通过资产清单校验模型文件。
 
 ```bash
 python scripts/verify_model_assets.py
 ```
 
-三项均为 `OK` 后启动真实推理：
+启动真实推理。
 
 ```bash
 export BLOTGUARD_INFERENCE_MODE=real
@@ -153,7 +168,7 @@ gunicorn --workers 1 --threads 2 --bind 0.0.0.0:5000 wsgi:app
 ```
 
 GPU 部署时每张 GPU 建议只启动一个模型进程，避免每个 worker 重复加载
-SAM 权重。正式并发扩展应将分析执行器替换为 Redis/Celery GPU worker，
+检测权重。正式并发扩展应将分析执行器替换为 Redis/Celery GPU worker，
 HTTP API 和任务契约无需改变。
 
 PDF 报告会自动寻找 macOS 的 Arial Unicode/Hiragino 或 Linux 的 Noto CJK。

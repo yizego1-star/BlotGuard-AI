@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from fcntl import LOCK_EX, LOCK_NB, flock
 import hashlib
 from pathlib import Path
 import shutil
-from typing import BinaryIO
+from typing import BinaryIO, Iterator
 from uuid import uuid4
 
 from backend.blotguard.core.errors import AppError
@@ -28,6 +30,17 @@ class LocalStorage:
         for name in ("input", "images", "masks", "reports"):
             (task_dir / name).mkdir(parents=True, exist_ok=True)
         return task_dir
+
+    @contextmanager
+    def claim_task(self, task_id: str) -> Iterator[bool]:
+        lock_path = self.task_dir(task_id) / ".worker.lock"
+        with lock_path.open("ab") as handle:
+            try:
+                flock(handle, LOCK_EX | LOCK_NB)
+            except BlockingIOError:
+                yield False
+                return
+            yield True
 
     def save_upload(
         self, task_id: str, extension: str, stream: BinaryIO

@@ -7,7 +7,7 @@ from io import BytesIO
 from pathlib import Path
 import zipfile
 
-from PIL import Image, ImageFilter, ImageOps, ImageStat, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 from pypdf import PdfReader
 
 from backend.blotguard.core.config import RuntimeConfig
@@ -18,9 +18,6 @@ from .storage import LocalStorage
 
 class ExtractionService:
     IMAGE_EXTENSIONS = {"jpg", "jpeg", "jfif", "png", "tif", "tiff"}
-    PDF_MAX_MEAN_SATURATION = 0.08
-    PDF_MAX_EDGE_DENSITY = 0.08
-    PDF_MIN_CANDIDATE_PIXELS = 128 * 128
 
     def __init__(self, config: RuntimeConfig, storage: LocalStorage):
         self.config = config
@@ -124,6 +121,14 @@ class ExtractionService:
     def _extract_pdf(
         self, source: Path, output_dir: Path
     ) -> list[ExtractedImage]:
+        """Return every readable embedded image from the PDF.
+
+        Out-of-domain images (page backgrounds, logos, colourful figures) are
+        intentionally *not* filtered here. They become task items and are
+        marked ``not_applicable`` by the Western Blot domain gate during
+        analysis, so a document never loses an image silently and a PDF behaves
+        the same way as uploading the same image directly.
+        """
         try:
             reader = PdfReader(str(source))
         except Exception as exc:
@@ -161,38 +166,8 @@ class ExtractionService:
                     if exc.code in {"INVALID_IMAGE", "IMAGE_TOO_SMALL"}:
                         continue
                     raise
-                image_path = self.storage.absolute(result.path)
-                if not self._is_pdf_candidate(image_path):
-                    image_path.unlink(missing_ok=True)
-                    continue
                 results.append(result)
         return results
-
-    def _is_pdf_candidate(self, image_path: Path) -> bool:
-        """Reject common PDF decorations before running the blot detector.
-
-        The detector is trained on mostly grayscale Western Blot crops. PDF
-        backgrounds, icons, logos, and line-art charts otherwise produce
-        meaningless high scores because they are outside that input domain.
-        This is deliberately a conservative candidate filter, not a claim
-        that the remaining image is a Western Blot.
-        """
-        with Image.open(image_path) as image:
-            rgb = image.convert("RGB")
-            width, height = rgb.size
-            if width * height < self.PDF_MIN_CANDIDATE_PIXELS:
-                return False
-
-            saturation = ImageStat.Stat(
-                rgb.convert("HSV").getchannel("S")
-            ).mean[0] / 255
-            if saturation > self.PDF_MAX_MEAN_SATURATION:
-                return False
-
-            gray = ImageOps.grayscale(rgb)
-            edge_histogram = gray.filter(ImageFilter.FIND_EDGES).histogram()
-            edge_density = sum(edge_histogram[60:]) / (width * height)
-            return edge_density <= self.PDF_MAX_EDGE_DENSITY
 
     def _extract_docx(
         self, source: Path, output_dir: Path

@@ -1,4 +1,4 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { MatTableModule } from '@angular/material/table';
 import { MatButtonModule } from '@angular/material/button';
@@ -7,7 +7,7 @@ import { MatChipsModule } from '@angular/material/chips';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { Router } from '@angular/router';
-import { forkJoin } from 'rxjs';
+import { Subject, forkJoin, takeUntil } from 'rxjs';
 import { TaskService } from '../core/services/task.service';
 
 interface UploadRecord {
@@ -41,6 +41,10 @@ const HISTORY_KEY = 'blotguard_upload_history';
           上传记录
         </h1>
         <span class="spacer"></span>
+        <button mat-icon-button matTooltip="刷新上传记录" aria-label="刷新上传记录"
+                (click)="loadHistory()" [disabled]="loading() || deleting()">
+          <mat-icon>refresh</mat-icon>
+        </button>
         <button mat-stroked-button color="warn" (click)="clearAll()"
                 [disabled]="deleting() || deletableItems().length === 0">
           <mat-icon>delete_sweep</mat-icon>
@@ -52,6 +56,11 @@ const HISTORY_KEY = 'blotguard_upload_history';
         <div class="queue-empty">
           <mat-icon class="loading-icon">sync</mat-icon>
           <p>正在读取服务器上传记录...</p>
+        </div>
+      } @else if (loadError()) {
+        <div class="queue-empty" role="alert">
+          <p>{{ loadError() }}</p>
+          <button mat-stroked-button (click)="loadHistory()">重试</button>
         </div>
       } @else if (items().length === 0) {
         <div class="queue-empty">
@@ -84,6 +93,9 @@ const HISTORY_KEY = 'blotguard_upload_history';
             <th mat-header-cell *matHeaderCellDef>状态</th>
             <td mat-cell *matCellDef="let item">
               <mat-chip [class]="'status-' + item.status">{{ statusLabel(item.status) }}</mat-chip>
+              @if (item.errorMessage) {
+                <p class="task-error">{{ item.errorMessage }}</p>
+              }
             </td>
           </ng-container>
 
@@ -152,14 +164,17 @@ const HISTORY_KEY = 'blotguard_upload_history';
     .status-completed { background: #dcfce7; color: #166534; }
     .status-failed { background: #fee2e2; color: #991b1b; }
     .status-processing, .status-pending { background: #fef3c7; color: #92400e; }
+    .task-error { font-size: 12px; margin: 4px 0 0; color: #991b1b; }
   `]
 })
-export class QueueComponent implements OnInit {
+export class QueueComponent implements OnInit, OnDestroy {
   columns = ['fileName', 'size', 'uploadTime', 'status', 'actions'];
   items = signal<UploadRecord[]>([]);
   loading = signal(true);
+  loadError = signal('');
   deleting = signal(false);
   deletingId = signal<string | null>(null);
+  private readonly resetHistory$ = new Subject<void>();
 
   constructor(
     private router: Router,
@@ -169,6 +184,11 @@ export class QueueComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadHistory();
+  }
+
+  ngOnDestroy(): void {
+    this.resetHistory$.next();
+    this.resetHistory$.complete();
   }
 
   viewDetail(taskId: string): void {
@@ -220,9 +240,11 @@ export class QueueComponent implements OnInit {
     return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
   }
 
-  private loadHistory(): void {
+  loadHistory(): void {
+    this.resetHistory$.next();
     this.loading.set(true);
-    this.taskService.listTasks().subscribe({
+    this.loadError.set('');
+    this.taskService.listTasks().pipe(takeUntil(this.resetHistory$)).subscribe({
       next: tasks => {
         this.items.set(tasks.map(task => ({
           taskId: task.task_id,
@@ -233,12 +255,24 @@ export class QueueComponent implements OnInit {
           errorMessage: task.error_message,
         })));
         this.loading.set(false);
+        for (const task of tasks) {
+          if (!this.isTerminal(task.status)) this.pollTask(task.task_id);
+        }
       },
       error: err => {
         this.items.set([]);
+        this.loadError.set(err?.error?.message || '上传记录读取失败，请重试。');
         this.loading.set(false);
-        this.snackBar.open(err?.error?.message || '上传记录读取失败', '关闭', { duration: 5000 });
       },
+    });
+  }
+
+  private pollTask(taskId: string): void {
+    this.taskService.pollTaskStatus(taskId, this.resetHistory$).subscribe({
+      next: task => this.items.update(items => items.map(item => item.taskId === taskId
+        ? { ...item, status: task.status, errorMessage: task.error_message }
+        : item)),
+      error: () => this.snackBar.open('检测状态暂时无法更新，请刷新上传记录。', '关闭', { duration: 5000 }),
     });
   }
 

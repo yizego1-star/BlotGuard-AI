@@ -14,6 +14,12 @@ artifacts:
     size_bytes: 2751077
     used_by: [detect]
 
+  detector_resnet18_c:
+    path: detector/resnet18-c-e12-4183daad.pt
+    sha256: 4183daadaf8fadb42f71ba9dfebb02017dc7724bf5459c5a3d6fbc50c666f7f6
+    size_bytes: 44799435
+    used_by: [detect]
+
   localizer_lora:
     path: localizer/rank8-img_size1024-vit_b-best_f1.pth
     sha256: 337ef9d06885a30ec52b8aee69dd0d9c223ef71396f16bcbd57cf5df157fe552
