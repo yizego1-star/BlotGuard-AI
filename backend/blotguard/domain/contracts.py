@@ -103,3 +103,14 @@ class ExtractedImage:
     width: int
     height: int
     sha256: str
+    source_encoding: str | None = None
+    page_preview_path: str | None = None
+    page_boxes: tuple[tuple[float, float, float, float], ...] = ()
+
+
+REVIEW_DECISION_LABELS = {
+    "pending": "待复核",
+    "reviewed": "已复核",
+    "needs_original": "需补原图",
+}
+REVIEW_NOTE_LIMIT = 2000

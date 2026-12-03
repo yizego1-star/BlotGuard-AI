@@ -1,5 +1,6 @@
 import { Component, OnInit, OnDestroy, ViewChild, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatButtonModule } from '@angular/material/button';
@@ -13,31 +14,19 @@ import { ProbabilityChartComponent } from './probability-chart/probability-chart
 import { ForensicToolbarComponent } from './forensic-toolbar/forensic-toolbar.component';
 import {
   MockDataService,
+  DetectionImage,
   DetectionResult,
   SuspectRegion,
 } from '../../core/services/mock-data.service';
 import { ReportService } from '../../core/services/report.service';
-import { RiskLevel, TaskService, TaskResult, TaskStatus } from '../../core/services/task.service';
+import { ReviewDraft, RiskLevel, TaskService, TaskResult, TaskStatus } from '../../core/services/task.service';
 import { predictionLabel, riskBackground, riskLabel } from '../../core/risk-level';
 
 /** 多图任务中每张图片的展示数据 */
-interface ImageItem {
-  status: 'pending' | 'succeeded' | 'failed';
-  errorMessage: string | null;
-  id: string;
+interface ImageItem extends DetectionImage {
   index: number;
   label: string;
-  sourceName: string;
-  pageNumber: number | null;
-  originalImageUrl: string;
-  maskAvailable: boolean;
-  maskImageUrl: string | null;
-  localizationMessage: string;
   score: number | null;
-  prediction: TaskResult['prediction'];
-  riskLevel: RiskLevel | null;
-  applicable: boolean;
-  domainMessage: string;
 }
 
 @Component({
@@ -45,6 +34,7 @@ interface ImageItem {
   standalone: true,
   imports: [
     CommonModule,
+    FormsModule,
     MatProgressSpinnerModule,
     MatButtonModule,
     MatIconModule,
@@ -69,6 +59,11 @@ export class DetectionDetailComponent implements OnInit, OnDestroy {
   contrast = signal(100);
   selectedRegionId = signal<number | null>(null);
   selectedImageIndex = signal(0);
+  readonly imageView = signal<'original' | 'residual'>('original');
+  readonly failedPdfPage = signal<string | null>(null);
+  readonly savingReview = signal(false);
+  readonly reviewError = signal<{ itemId: string; message: string } | null>(null);
+  private readonly reviewDrafts = signal<Record<string, ReviewDraft>>({});
 
   downloading = signal(false);
   readonly predictionLabel = predictionLabel;
@@ -89,22 +84,10 @@ export class DetectionDetailComponent implements OnInit, OnDestroy {
     const r = this.result();
     if (!r) return [];
     return r.images.map((image, index) => ({
-      id: image.id,
-      status: image.status,
-      errorMessage: image.errorMessage,
+      ...image,
       index,
-      label: image.pageNumber == null ? `第 ${index + 1} 张` : `第 ${image.pageNumber} 页`,
-      sourceName: image.sourceName,
-      pageNumber: image.pageNumber,
-      originalImageUrl: image.originalImageUrl,
-      maskAvailable: image.maskAvailable,
-      maskImageUrl: image.maskImageUrl,
-      localizationMessage: image.localizationMessage,
+      label: image.pageNumber == null ? `图 ${index + 1}` : `第 ${image.pageNumber} 页 · 图 ${index + 1}`,
       score: image.scoreGenerated,
-      prediction: image.prediction,
-      riskLevel: image.riskLevel,
-      applicable: image.applicable,
-      domainMessage: image.domainMessage,
     }));
   });
 
@@ -113,6 +96,31 @@ export class DetectionDetailComponent implements OnInit, OnDestroy {
     const items = this.imageItems();
     const idx = this.selectedImageIndex();
     return items[idx] || items[0];
+  });
+
+  readonly pdfPageUrl = computed(() => {
+    const url = this.currentImage()?.pdfPageUrl;
+    return url && url !== this.failedPdfPage() ? url : null;
+  });
+
+  readonly candidateUrl = computed(() => {
+    const image = this.currentImage();
+    return this.imageView() === 'residual' && image?.residualImageUrl
+      ? image.residualImageUrl : image?.originalImageUrl ?? '';
+  });
+
+  readonly reviewDraft = computed<ReviewDraft>(() => {
+    const image = this.currentImage();
+    return this.reviewDrafts()[image?.id] ?? {
+      decision: image?.review?.decision ?? 'pending',
+      note: image?.review?.note ?? '',
+    };
+  });
+
+  readonly reviewChanged = computed(() => {
+    const review = this.currentImage()?.review;
+    const draft = this.reviewDraft();
+    return !review || draft.decision !== review.decision || draft.note !== review.note;
   });
 
   /** 文件类型（从文件名推断） */
@@ -203,6 +211,8 @@ export class DetectionDetailComponent implements OnInit, OnDestroy {
   /** 切换图片 */
   selectImage(index: number): void {
     this.selectedImageIndex.set(index);
+    this.imageView.set('original');
+    this.failedPdfPage.set(null);
     this.resetCanvasView();
   }
 
@@ -217,6 +227,12 @@ export class DetectionDetailComponent implements OnInit, OnDestroy {
       errorMessage: item.error?.message ?? null,
       sourceName: item.source_name,
       pageNumber: item.page_number,
+      pdfPageUrl: item.pdf_page_url,
+      pdfPageBoxes: item.pdf_page_boxes,
+      residualImageUrl: item.residual_image_url,
+      sourceEncoding: item.source_encoding,
+      qualityWarnings: item.quality_warnings,
+      review: item.review,
       originalImageUrl: item.original_image_url,
       maskAvailable: item.mask_available,
       maskImageUrl: item.mask_image_url,
@@ -276,6 +292,44 @@ export class DetectionDetailComponent implements OnInit, OnDestroy {
 
   onMaskOpacityChange(opacity: number): void {
     this.canvasViewer?.setMaskOpacity(opacity);
+  }
+
+  updateReviewDraft(change: Partial<ReviewDraft>): void {
+    const id = this.currentImage().id;
+    const draft = { ...this.reviewDraft(), ...change };
+    this.reviewDrafts.update(drafts => ({ ...drafts, [id]: draft }));
+  }
+
+  saveReview(): void {
+    const task = this.result();
+    const image = this.currentImage();
+    if (!task?.reportAvailable || !image || this.isSample() || this.savingReview()) return;
+
+    this.savingReview.set(true);
+    this.reviewError.set(null);
+    this.taskService.saveItemReview(task.id, image.id, this.reviewDraft())
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: review => {
+          this.result.update(current => current && ({
+            ...current,
+            images: current.images.map(item => item.id === image.id ? { ...item, review } : item),
+          }));
+          this.reviewDrafts.update(drafts => {
+            const remaining = { ...drafts };
+            delete remaining[image.id];
+            return remaining;
+          });
+          this.savingReview.set(false);
+        },
+        error: err => {
+          this.savingReview.set(false);
+          this.reviewError.set({
+            itemId: image.id,
+            message: err?.error?.error?.message || '复核保存失败，请重试。',
+          });
+        },
+      });
   }
 
   downloadReport(): void {

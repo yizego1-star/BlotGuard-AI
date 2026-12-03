@@ -60,6 +60,7 @@ def create_app(test_config: Mapping[str, Any] | None = None) -> Flask:
     app.extensions["blotguard_storage"] = storage
     app.extensions["blotguard_inference"] = inference
     app.extensions["blotguard_analysis_service"] = analysis
+    app.extensions["blotguard_report_service"] = reports
 
     from .api import api
 

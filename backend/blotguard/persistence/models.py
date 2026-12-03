@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -109,6 +109,25 @@ class AnalysisItem(Base):
     artifacts: Mapped[list["Artifact"]] = relationship(
         back_populates="item", cascade="all, delete-orphan"
     )
+    review_data: Mapped["AnalysisItemReview | None"] = relationship(
+        back_populates="item", cascade="all, delete-orphan"
+    )
+
+
+class AnalysisItemReview(Base):
+    __tablename__ = "analysis_item_reviews"
+
+    item_id: Mapped[str] = mapped_column(
+        ForeignKey("analysis_items.id", ondelete="CASCADE"), primary_key=True
+    )
+    source_encoding: Mapped[str | None] = mapped_column(String(32))
+    page_boxes: Mapped[list[list[float]]] = mapped_column(JSON, default=list)
+    decision: Mapped[str | None] = mapped_column(String(32))
+    note: Mapped[str | None] = mapped_column(Text)
+    reviewer: Mapped[str | None] = mapped_column(String(64))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    item: Mapped[AnalysisItem] = relationship(back_populates="review_data")
 
 
 class Artifact(Base):

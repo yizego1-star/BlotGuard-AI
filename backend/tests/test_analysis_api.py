@@ -4,7 +4,7 @@ import zipfile
 
 import pytest
 from PIL import Image
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
@@ -107,6 +107,92 @@ def test_png_analysis_report_artifact_and_delete(client, png_bytes):
     deleted = client.delete(f"/api/v1/analyses/{task_id}")
     assert deleted.status_code == 204
     assert client.get(f"/api/v1/analyses/{task_id}").status_code == 404
+
+
+def test_pdf_review_locates_images_and_exports_saved_review(app, client, png_bytes):
+    source = BytesIO()
+    pdf = canvas.Canvas(source, pagesize=(360, 300))
+    blot = ImageReader(BytesIO(png_bytes))
+    pdf.drawImage(blot, 30, 25, 160, 90)
+    pdf.drawImage(blot, 190, 175, 140, 80)
+    # Tiny layout decorations should not count against the candidate limit.
+    for value in range(101):
+        decoration = Image.new("RGB", (8, 8), (value, 40, 50))
+        pdf.drawImage(ImageReader(decoration), 0, 0, 8, 8)
+    pdf.showPage()
+    jpeg = BytesIO()
+    with Image.open(BytesIO(png_bytes)) as image:
+        image.save(jpeg, format="JPEG", quality=75)
+    jpeg.seek(0)
+    pdf.drawImage(ImageReader(jpeg), 58, 74, 210, 118)
+    pdf.showPage()
+    pdf.save()
+
+    writer = PdfWriter(clone_from=BytesIO(source.getvalue()))
+    writer.pages[0].rotate(90)
+    writer.pages[1].cropbox.lower_left = (20, 40)
+    writer.pages[1].cropbox.upper_right = (330, 270)
+    rotated = BytesIO()
+    writer.write(rotated)
+    rotated.seek(0)
+    response = client.post(
+        "/api/tasks/upload",
+        data={"file": (rotated, "article.pdf")},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 201
+    task_id = response.get_json()["task_id"]
+    result_url = f"/api/tasks/{task_id}/result"
+    items = client.get(result_url).get_json()["items"]
+    assert [item["page_number"] for item in items] == [1, 2]
+    first, second = items
+    assert len(first["pdf_page_boxes"]) == 2
+    assert first["pdf_page_boxes"][0] == pytest.approx([25/300, 30/360, 90/300, 160/360])
+    assert first["pdf_page_boxes"][1] == pytest.approx([175/300, 190/360, 80/300, 140/360])
+    assert second["pdf_page_boxes"][0] == pytest.approx([38/310, 78/230, 210/310, 118/230])
+    for item, aspect in ((first, 300 / 360), (second, 310 / 230)):
+        preview = client.get(item["pdf_page_url"])
+        assert preview.status_code == 200
+        with Image.open(BytesIO(preview.data)) as image:
+            assert image.width / image.height == pytest.approx(aspect, abs=0.005)
+    assert second["source_encoding"] == "JPEG"
+    assert len(second["quality_warnings"]) == 2
+    assert second["residual_image_url"] is None  # Mock inference exposes no residual.
+
+    update_url = f'/api/v1/analyses/{task_id}/items/{second["item_id"]}/review'
+    assert client.put(update_url, json={"decision": ["invalid"]}).status_code == 400
+    note = "核对 <条带 A> & 原始 TIFF\n记录图像来源"
+    saved = client.put(update_url, json={
+        "decision": "needs_original", "note": note, "reviewer": "untrusted",
+    })
+    assert saved.status_code == 200
+    record = saved.get_json()
+    assert record["reviewer"] == "test_user"
+    assert record["decision_label"] == "需补原图"
+    assert record["note"] == note
+    new_items = client.get(result_url).get_json()["items"]
+    assert new_items[0]["review"] is None
+    assert new_items[1]["review"] == record
+    assert new_items[1]["score_generated"] == second["score_generated"]
+
+    other = app.test_client()
+    token = other.post("/api/auth/register", json={
+        "username": "other_reviewer", "password": "password123",
+    }).get_json()["access_token"]
+    other.environ_base["HTTP_AUTHORIZATION"] = f"Bearer {token}"
+    assert other.get(second["pdf_page_url"]).status_code == 404
+    assert other.put(update_url, json={"decision": "reviewed"}).status_code == 404
+
+    canonical = client.get(f"/api/v1/analyses/{task_id}").get_json()
+    report_artifact = next(item["url"] for item in canonical["artifacts"] if item["kind"] == "report")
+    for url in (canonical["report_url"], report_artifact, f"/api/tasks/{task_id}/report"):
+        report = client.get(url)
+        assert report.status_code == 200
+        text = "\n".join(page.extract_text() for page in PdfReader(BytesIO(report.data)).pages)
+        assert "需补原图" in text
+        assert "核对 <条带 A> & 原始 TIFF" in text
+        assert "记录图像来源" in text
+        assert "JPEG 有损编码" in text
 
 
 def test_docx_media_extraction(client, png_bytes):

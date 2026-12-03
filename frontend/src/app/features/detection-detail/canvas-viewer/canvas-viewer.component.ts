@@ -24,7 +24,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
   imports: [CommonModule, MatButtonModule, MatIconModule, MatTooltipModule],
   template: `
     <header class="review-panel-heading">
-      <h2 id="preview-title"><mat-icon>image</mat-icon> 原图预览</h2>
+      <h2 id="preview-title"><mat-icon>image</mat-icon> {{ title() }}</h2>
       <div class="viewer-controls" role="group" aria-label="缩放图像">
         <button mat-icon-button matTooltip="放大" aria-label="放大" (click)="zoomIn()">
           <mat-icon>zoom_in</mat-icon>
@@ -52,7 +52,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
         }
         <div class="image-stage">
           <div class="image-wrapper" [style.transform]="transformStyle()">
-            <img [src]="originalImageUrl()" [style.filter]="filterStyle()" alt="原始图像"
+            <img [src]="originalImageUrl()" [style.filter]="filterStyle()" [alt]="title()"
                  (load)="setImageRatio($event)" draggable="false" />
           </div>
         </div>
@@ -156,6 +156,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
   `],
 })
 export class CanvasViewerComponent {
+  title = input('原图预览');
   /** 原图 URL */
   originalImageUrl = input('');
   /** 掩码图 URL */

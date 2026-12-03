@@ -16,6 +16,7 @@ from backend.blotguard.inference.provider import (
     ModelUnavailableError,
 )
 from backend.blotguard.inference.domain_gate import WesternBlotDomainGate
+from backend.blotguard.inference.resnet18_c import ResNet18CDetector
 from backend.blotguard.persistence.repository import AnalysisRepository
 from .extraction import ExtractionService
 from .reporting import ReportService
@@ -142,6 +143,15 @@ class AnalysisService:
                     media_type="image/png",
                     filename=f"image-{image.source_index:04d}.png",
                 )
+                if image.page_preview_path is not None:
+                    self.repository.create_artifact(
+                        task_id,
+                        item_id=item_id,
+                        kind="pdf_page",
+                        path=image.page_preview_path,
+                        media_type="image/png",
+                        filename=Path(image.page_preview_path).name,
+                    )
 
             self.repository.set_task_status(task_id, TaskStatus.INFERENCING)
             success_count = 0
@@ -160,7 +170,19 @@ class AnalysisService:
                         continue
                     if detector is None:
                         detector = self.inference.detector()
-                    result = detector.predict(image_path)
+                    if isinstance(detector, ResNet18CDetector):
+                        preview_path = image_path.with_name(f"{image_path.stem}-residual.png")
+                        result = detector.predict(image_path, residual_preview=preview_path)
+                        self.repository.create_artifact(
+                            task_id,
+                            item_id=item_id,
+                            kind="residual_image",
+                            path=self.storage.relative(preview_path),
+                            media_type="image/png",
+                            filename=preview_path.name,
+                        )
+                    else:
+                        result = detector.predict(image_path)
                     self.repository.record_detection(task_id, item_id, result)
                     success_count += 1
                 except ModelUnavailableError:

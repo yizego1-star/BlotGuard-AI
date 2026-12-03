@@ -3,6 +3,7 @@
 from flask import current_app, request, send_file
 
 from . import api
+from .reports import report_response
 
 
 @api.get("/artifacts/<artifact_id>")
@@ -15,6 +16,9 @@ def get_artifact(artifact_id: str):
         "true",
         "yes",
     }
+    if artifact["kind"] == "report":
+        task = repository.task_detail(artifact["task_id"], include_paths=True)
+        return report_response(task, as_attachment=as_attachment)
     return send_file(
         storage.absolute(artifact["path"]),
         mimetype=artifact["media_type"],

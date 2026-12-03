@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from flask import current_app, g, request, send_file
+from flask import current_app, g, request
 
 from backend.blotguard.core.errors import AppError
+from backend.blotguard.domain.contracts import REVIEW_DECISION_LABELS, REVIEW_NOTE_LIMIT
 from . import api
+from .reports import report_response
 
 
 def _boolean_form(name: str, default: bool = False) -> bool:
@@ -64,36 +66,23 @@ def get_analysis(task_id: str):
 @api.get("/analyses/<task_id>/report")
 def get_report(task_id: str):
     repository = current_app.extensions["blotguard_repository"]
-    storage = current_app.extensions["blotguard_storage"]
-    task = repository.task_detail(task_id, include_paths=True)
-    report = next(
-        (
-            artifact
-            for artifact in task["artifacts"]
-            if artifact["kind"] == "report"
-        ),
-        None,
-    )
-    if report is None:
-        if task["status"] == "failed":
-            task_error = task.get("error") or {}
-            raise AppError(
-                "TASK_FAILED",
-                task_error.get("message") or "Analysis task failed",
-                409,
-                {"task_error": task_error},
-            )
-        raise AppError(
-            "REPORT_NOT_READY",
-            "The report is not available for this task",
-            409,
-        )
-    return send_file(
-        storage.absolute(report["path"]),
-        mimetype=report["media_type"],
-        as_attachment=True,
-        download_name=report["filename"],
-        conditional=True,
+    return report_response(repository.task_detail(task_id, include_paths=True))
+
+
+@api.put("/analyses/<task_id>/items/<item_id>/review")
+def save_review(task_id: str, item_id: str):
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        raise AppError("INVALID_REVIEW", "请提交复核状态和意见。", 400)
+    decision = payload.get("decision")
+    note = payload.get("note", "")
+    if not isinstance(decision, str) or decision not in REVIEW_DECISION_LABELS:
+        raise AppError("INVALID_REVIEW", "请选择有效的复核状态。", 400)
+    if not isinstance(note, str) or len(note) > REVIEW_NOTE_LIMIT:
+        raise AppError("INVALID_REVIEW", f"复核意见最多 {REVIEW_NOTE_LIMIT:,} 字。", 400)
+    repository = current_app.extensions["blotguard_repository"]
+    return repository.save_item_review(
+        task_id, item_id, decision=decision, note=note.strip(), reviewer=g.user["username"],
     )
 
 

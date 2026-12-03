@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { RiskLevel, TaskResult } from './task.service';
+import { ItemReview, PdfPageBox, RiskLevel, TaskResult } from './task.service';
 
 export interface SuspectRegion {
   id: number;
@@ -20,6 +20,12 @@ export interface DetectionImage {
   id: string;
   sourceName: string;
   pageNumber: number | null;
+  pdfPageUrl?: string | null;
+  pdfPageBoxes?: PdfPageBox[];
+  residualImageUrl?: string | null;
+  sourceEncoding?: string | null;
+  qualityWarnings?: string[];
+  review?: ItemReview | null;
   originalImageUrl: string;
   maskAvailable: boolean;
   maskImageUrl: string | null;

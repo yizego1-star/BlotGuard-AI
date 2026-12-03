@@ -2,7 +2,7 @@
   <header class="review-heading detail-heading">
     <div class="detail-title">
       <h1>{{ result()?.fileName || taskFileName() || '检测审阅' }}</h1>
-      <p>Western Blot 检测</p>
+      <p>{{ fileType() === 'pdf' ? 'Western Blot 论文复核台' : 'Western Blot 检测' }}</p>
     </div>
     @if (result()) {
       @if (isSample()) {
@@ -10,7 +10,7 @@
           <mat-icon>picture_as_pdf</mat-icon>不可下载
         </button>
       } @else if (result()?.reportAvailable) {
-        <button mat-stroked-button (click)="downloadReport()" [disabled]="downloading()"
+        <button mat-stroked-button (click)="downloadReport()" [disabled]="downloading() || savingReview()"
                 matTooltip="下载 PDF 检测报告">
           <mat-icon>picture_as_pdf</mat-icon>
           {{ downloading() ? '生成中...' : '下载报告' }}
@@ -19,16 +19,86 @@
     }
   </header>
 
-  <div class="review-layout">
+  @let selected = currentImage();
+  <ng-template #imageViews>
+    @if (selected?.residualImageUrl) {
+      <div class="image-views" role="group" aria-label="候选图像视图">
+        <button mat-stroked-button type="button" [attr.aria-pressed]="imageView() === 'original'"
+                (click)="imageView.set('original')">原图</button>
+        <button mat-stroked-button type="button" [attr.aria-pressed]="imageView() === 'residual'"
+                (click)="imageView.set('residual')">高频残差</button>
+      </div>
+    }
+  </ng-template>
+
+  <div class="review-layout" [class.pdf-review-layout]="pdfPageUrl() !== null">
     <section class="review-panel" aria-labelledby="preview-title">
-      @if (result() && currentImage().originalImageUrl) {
+      @if (pdfPageUrl()) {
+        <header class="review-panel-heading paper-heading">
+          <h2 id="preview-title"><mat-icon>picture_as_pdf</mat-icon> PDF 原页</h2>
+          <span class="page-number">第 {{ selected.pageNumber }} 页</span>
+        </header>
+      }
+
+      @if (imageItems().length > 1) {
+        <div class="image-switcher">
+          <button mat-icon-button matTooltip="上一张" aria-label="上一张"
+                  [disabled]="selectedImageIndex() === 0"
+                  (click)="selectImage(selectedImageIndex() - 1)">
+            <mat-icon>chevron_left</mat-icon>
+          </button>
+          <div class="thumbnail-strip" aria-label="选择检测结果" role="group">
+            @for (item of imageItems(); track item.id) {
+              <button type="button" class="thumbnail-item"
+                      [attr.aria-pressed]="selectedImageIndex() === item.index"
+                      [attr.aria-label]="item.label + '，' + (item.status === 'failed' ? '检测失败' : predictionLabel(item.prediction))"
+                      (click)="selectImage(item.index)">
+                @if (item.originalImageUrl) {
+                  <img [src]="item.originalImageUrl" alt="" />
+                }
+                <span>{{ item.label }}</span>
+                <span class="candidate-verdict" [class.flagged]="item.prediction === 'generated'">
+                  {{ item.status === 'failed' ? '检测失败' : predictionLabel(item.prediction) }}
+                </span>
+              </button>
+            }
+          </div>
+          <button mat-icon-button matTooltip="下一张" aria-label="下一张"
+                  [disabled]="selectedImageIndex() >= imageItems().length - 1"
+                  (click)="selectImage(selectedImageIndex() + 1)">
+            <mat-icon>chevron_right</mat-icon>
+          </button>
+        </div>
+      }
+
+      @if (pdfPageUrl(); as pageUrl) {
+        <div class="paper-stage">
+          <figure class="paper-sheet" [attr.aria-label]="selected.label + '在 PDF 原页的位置'">
+            <img [src]="pageUrl" [alt]="'PDF 第 ' + selected.pageNumber + ' 页'"
+                 (error)="failedPdfPage.set(pageUrl)" />
+            @for (box of selected.pdfPageBoxes ?? []; track $index) {
+              <span class="paper-box" aria-hidden="true"
+                    [style.left.%]="box[0] * 100" [style.top.%]="box[1] * 100"
+                    [style.width.%]="box[2] * 100" [style.height.%]="box[3] * 100"></span>
+            }
+          </figure>
+          <p class="paper-caption">
+            {{ selected.pdfPageBoxes?.length ? '蓝框标示所选图片在原页的位置。' : '已显示原页。该图的页内坐标未能读取。' }}
+          </p>
+        </div>
+      } @else if (result() && candidateUrl()) {
+        <ng-container [ngTemplateOutlet]="imageViews" />
         <app-canvas-viewer
           #canvasViewer
-          [originalImageUrl]="currentImage().originalImageUrl"
-          [maskImageUrl]="currentImage().maskImageUrl ?? ''"
-          [hasMask]="currentImage().maskAvailable"
+          [title]="imageView() === 'residual' ? '高频残差预览' : '原图预览'"
+          [originalImageUrl]="candidateUrl()"
+          [maskImageUrl]="selected.maskImageUrl ?? ''"
+          [hasMask]="selected.maskAvailable && imageView() === 'original'"
           [brightness]="brightness()"
           [contrast]="contrast()" />
+        @if (fileType() === 'pdf') {
+          <p class="paper-caption">原页预览暂不可用，当前显示提取出的候选图。</p>
+        }
       } @else {
         <header class="review-panel-heading">
           <h2 id="preview-title"><mat-icon>image</mat-icon> 原图预览</h2>
@@ -42,36 +112,6 @@
               <p>{{ loading() ? '检测完成后可查看候选图像。' : '没有可预览的图像。' }}</p>
             </div>
           }
-        </div>
-      }
-
-      @if (imageItems().length > 1) {
-        <div class="image-switcher">
-          <button mat-icon-button matTooltip="上一张" aria-label="上一张"
-                  [disabled]="selectedImageIndex() === 0"
-                  (click)="selectImage(selectedImageIndex() - 1)">
-            <mat-icon>chevron_left</mat-icon>
-          </button>
-          <div class="thumbnail-strip" aria-label="候选图像" role="group">
-            @for (item of imageItems(); track item.id) {
-              <button type="button" class="thumbnail-item"
-                      [attr.aria-pressed]="selectedImageIndex() === item.index"
-                      (click)="selectImage(item.index)">
-                @if (item.originalImageUrl) {
-                  <img [src]="item.originalImageUrl" alt="" />
-                }
-                <span>{{ item.label }}</span>
-                @if (item.score != null) {
-                  <span>{{ (item.score * 100).toFixed(0) }}%</span>
-                }
-              </button>
-            }
-          </div>
-          <button mat-icon-button matTooltip="下一张" aria-label="下一张"
-                  [disabled]="selectedImageIndex() >= imageItems().length - 1"
-                  (click)="selectImage(selectedImageIndex() + 1)">
-            <mat-icon>chevron_right</mat-icon>
-          </button>
         </div>
       }
     </section>
@@ -98,6 +138,21 @@
         </div>
       } @else if (result(); as task) {
         @let image = currentImage();
+        @if (pdfPageUrl() && candidateUrl()) {
+          <section class="review-section" aria-labelledby="candidate-title">
+            <div class="candidate-heading">
+              <h3 id="candidate-title">{{ image.label }}</h3>
+              <ng-container [ngTemplateOutlet]="imageViews" />
+            </div>
+            <figure class="candidate-display">
+              <img [src]="candidateUrl()" [alt]="imageView() === 'residual' ? '模型输入的高频残差' : '候选图原图'"
+                   [style.filter]="'brightness(' + brightness() + '%) contrast(' + contrast() + '%)'" />
+            </figure>
+            @if (imageView() === 'residual') {
+              <p class="review-note">C 的输入残差经对比度增强显示。</p>
+            }
+          </section>
+        }
         <section class="review-section" aria-label="检测摘要">
           @if (image.status === 'failed') {
             <p class="review-status is-error"><mat-icon>error_outline</mat-icon> 当前图片检测失败</p>
@@ -122,9 +177,54 @@
             }
           }
           @if (image.status === 'succeeded' && image.applicable && !image.maskAvailable) {
-            <p class="review-note">本次分数针对整张候选图像。{{ image.localizationMessage }}。</p>
+            <p class="review-note">分数对应整张候选图。@if (!pdfPageUrl()) { {{ image.localizationMessage }}。 }</p>
+          }
+          @let warnings = image.qualityWarnings ?? [];
+          @if (warnings.length) {
+            <div class="quality-message" role="note" aria-label="输入质量提示">
+              <mat-icon aria-hidden="true">info_outline</mat-icon>
+              <div>
+                <strong>输入质量提示</strong>
+                @for (warning of warnings; track warning) {
+                  <p>{{ warning }}</p>
+                }
+              </div>
+            </div>
           }
         </section>
+
+        @if (!isSample() && task.reportAvailable) {
+          <section class="review-section" aria-labelledby="human-review-title">
+            <h3 id="human-review-title">人工复核</h3>
+            <form class="review-form" (ngSubmit)="saveReview()">
+              <label for="review-decision">复核状态</label>
+              <select id="review-decision" name="decision" [ngModel]="reviewDraft().decision"
+                      (ngModelChange)="updateReviewDraft({ decision: $event })" [disabled]="savingReview()">
+                <option value="pending">待复核</option>
+                <option value="reviewed">已复核</option>
+                <option value="needs_original">需补原图</option>
+              </select>
+              <label for="review-note">复核意见</label>
+              <textarea id="review-note" name="note" rows="3" maxlength="2000" [ngModel]="reviewDraft().note"
+                        (ngModelChange)="updateReviewDraft({ note: $event })" [disabled]="savingReview()"></textarea>
+              <div class="review-form-actions">
+                @if (image.review; as saved) {
+                  <p class="review-note" aria-live="polite">
+                    {{ saved.decision_label }} · {{ saved.reviewer }} · {{ saved.reviewed_at | date:'yyyy-MM-dd HH:mm' }}
+                  </p>
+                }
+                <button mat-flat-button type="submit" [disabled]="savingReview() || !reviewChanged()">
+                  {{ savingReview() ? '正在保存…' : '保存复核' }}
+                </button>
+              </div>
+              @if (reviewError(); as error) {
+                @if (error.itemId === image.id) {
+                  <p class="review-error" role="alert">{{ error.message }}</p>
+                }
+              }
+            </form>
+          </section>
+        }
 
         <section class="review-section" aria-labelledby="details-title">
           <h3 id="details-title">检测详情</h3>
@@ -135,6 +235,9 @@
             }
             @if (image.sourceName && image.sourceName !== task.fileName) {
               <div><dt>来源</dt><dd>{{ image.sourceName }}</dd></div>
+            }
+            @if (image.sourceEncoding) {
+              <div><dt>编码</dt><dd>{{ image.sourceEncoding }}</dd></div>
             }
             <div><dt>耗时</dt><dd>{{ task.processingTime }} s</dd></div>
             @if (image.applicable && task.threshold != null) {
@@ -150,7 +253,7 @@
           <details class="review-section image-tools">
             <summary><mat-icon>tune</mat-icon> 图像调整</summary>
             <app-forensic-toolbar
-              [hasMask]="image.maskAvailable"
+              [hasMask]="image.maskAvailable && !pdfPageUrl() && imageView() === 'original'"
               (brightnessChange)="brightness.set($event)"
               (contrastChange)="contrast.set($event)"
               (maskOpacityChange)="onMaskOpacityChange($event)"

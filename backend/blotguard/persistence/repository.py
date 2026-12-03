@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
@@ -15,6 +15,7 @@ from backend.blotguard.domain.contracts import (
     ExtractedImage,
     ItemStatus,
     ModelMetadata,
+    REVIEW_DECISION_LABELS,
     SCORE_SEMANTICS,
     TERMINAL_TASK_STATUSES,
     TaskStatus,
@@ -22,7 +23,7 @@ from backend.blotguard.domain.contracts import (
 )
 from backend.blotguard.domain.risk import risk_fields
 from backend.blotguard.core.errors import AppError, NotFoundError
-from .models import AnalysisItem, AnalysisTask, Artifact, Base, User, TaskOwner
+from .models import AnalysisItem, AnalysisItemReview, AnalysisTask, Artifact, Base, User, TaskOwner
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -192,9 +193,50 @@ class AnalysisRepository:
                         image_sha256=image.sha256,
                         width=image.width,
                         height=image.height,
+                        review_data=AnalysisItemReview(
+                            source_encoding=image.source_encoding,
+                            page_boxes=[list(box) for box in image.page_boxes],
+                        ),
                     )
                 )
         return ids
+
+    def save_item_review(
+        self, task_id: str, item_id: str, *, decision: str, note: str, reviewer: str,
+    ) -> dict[str, Any]:
+        now = datetime.now(timezone.utc)
+        with self.sessions.begin() as session:
+            # Serialize writes per task, including the first review on older rows.
+            updated = session.execute(
+                update(AnalysisTask)
+                .where(AnalysisTask.id == task_id, AnalysisTask.status == TaskStatus.SUCCEEDED)
+                .values(updated_at=now)
+            )
+            if updated.rowcount == 0:
+                if session.get(AnalysisTask, task_id) is None:
+                    raise NotFoundError("analysis task", task_id)
+                raise AppError("REVIEW_NOT_READY", "检测完成后才能保存人工复核。", 409)
+            item = session.get(AnalysisItem, item_id)
+            if item is None or item.task_id != task_id:
+                raise NotFoundError("analysis item", item_id)
+            if item.review_data is None:
+                item.review_data = AnalysisItemReview()
+            record = item.review_data
+            record.decision = decision
+            record.note = note
+            record.reviewer = reviewer
+            record.reviewed_at = now
+            return self._serialize_review(record)
+
+    @staticmethod
+    def _serialize_review(record: AnalysisItemReview) -> dict[str, Any]:
+        return {
+            "decision": record.decision,
+            "decision_label": REVIEW_DECISION_LABELS[record.decision],
+            "note": record.note,
+            "reviewer": record.reviewer,
+            "reviewed_at": _iso(record.reviewed_at),
+        }
 
     def record_detection(
         self,
@@ -298,6 +340,7 @@ class AnalysisRepository:
                 selectinload(AnalysisTask.items).selectinload(
                     AnalysisItem.artifacts
                 ),
+                selectinload(AnalysisTask.items).selectinload(AnalysisItem.review_data),
                 selectinload(AnalysisTask.artifacts),
             )
         )
@@ -319,6 +362,7 @@ class AnalysisRepository:
                 selectinload(AnalysisTask.items).selectinload(
                     AnalysisItem.artifacts
                 ),
+                selectinload(AnalysisTask.items).selectinload(AnalysisItem.review_data),
                 selectinload(AnalysisTask.artifacts),
             )
             .order_by(AnalysisTask.created_at.desc())
@@ -337,6 +381,15 @@ class AnalysisRepository:
     ) -> dict[str, Any]:
         items = []
         for item in sorted(task.items, key=lambda current: current.source_index):
+            review_data = item.review_data
+            encoding = review_data.source_encoding if review_data is not None else None
+            quality_warnings = []
+            if encoding == "JPEG":
+                quality_warnings.append(
+                    "源图使用 JPEG 有损编码，低风险分数仍建议结合原始图复核。"
+                )
+            if min(item.width, item.height) < 256:
+                quality_warnings.append("图像短边低于 256 像素，建议核对更清晰的原图。")
             artifacts = [
                 self._serialize_artifact(artifact)
                 for artifact in item.artifacts
@@ -353,6 +406,14 @@ class AnalysisRepository:
                 "page_number": item.page_number,
                 "width": item.width,
                 "height": item.height,
+                "source_encoding": encoding,
+                "quality_warnings": quality_warnings,
+                "pdf_page_boxes": review_data.page_boxes if review_data is not None else [],
+                "review": (
+                    self._serialize_review(review_data)
+                    if review_data is not None and review_data.decision is not None
+                    else None
+                ),
                 "sha256": item.image_sha256,
                 "prediction": item.prediction,
                 "applicable": item.prediction != "not_applicable",

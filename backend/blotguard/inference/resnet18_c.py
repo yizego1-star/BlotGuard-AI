@@ -50,7 +50,9 @@ class ResNet18CDetector:
         model.load_state_dict(state["model"])
         self.model = model.to(self.device).eval()
 
-    def predict(self, image_path: str | Path) -> DetectionResult:
+    def predict(
+        self, image_path: str | Path, *, residual_preview: Path | None = None,
+    ) -> DetectionResult:
         from PIL import Image
 
         transform = self.transforms
@@ -69,6 +71,10 @@ class ResNet18CDetector:
             score = logit.sigmoid().item()
         if not math.isfinite(score):
             raise ValueError("ResNet-18 C returned a non-finite risk score")
+        if residual_preview is not None:
+            # Only the preview maps the signed model input to display grayscale.
+            pixels = (0.5 + residual.squeeze(0) / 0.08).clamp(0, 1)
+            Image.fromarray((pixels * 255).round().byte().numpy()).save(residual_preview)
         threshold = self.metadata.threshold
         return DetectionResult(
             prediction="generated" if score > threshold else "original",

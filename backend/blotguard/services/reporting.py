@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from io import BytesIO
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -43,6 +44,16 @@ class ReportService:
     def generate(self, task: dict) -> str:
         task_id = task["task_id"]
         destination = self.storage.task_dir(task_id) / "reports" / "report.pdf"
+        self._build(task, str(destination))
+        return self.storage.relative(destination)
+
+    def reviewed_snapshot(self, task: dict) -> BytesIO:
+        output = BytesIO()
+        self._build(task, output)
+        output.seek(0)
+        return output
+
+    def _build(self, task: dict, destination: str | BytesIO) -> None:
         styles = getSampleStyleSheet()
         body = ParagraphStyle(
             "ChineseBody",
@@ -68,7 +79,7 @@ class ReportService:
         )
 
         document = SimpleDocTemplate(
-            str(destination),
+            destination,
             pagesize=A4,
             rightMargin=18 * mm,
             leftMargin=18 * mm,
@@ -123,15 +134,27 @@ class ReportService:
                     Spacer(1, 4 * mm),
                 ]
             )
+            for warning in item.get("quality_warnings", []):
+                story.extend([Paragraph(escape(warning), body), Spacer(1, 2 * mm)])
+            review = item.get("review")
+            if review is not None:
+                note = escape(review["note"] or "—")
+                note = note.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "<br/>")
+                story.extend([
+                    Paragraph(f"人工复核 · 图像 {position}", heading),
+                    Paragraph(escape(f'{review["decision_label"]} · {review["reviewer"]} · {review["reviewed_at"]}'), body),
+                    Paragraph(note, body),
+                    Spacer(1, 4 * mm),
+                ])
             image_path = self.storage.absolute(item["image_path"])
-            story.append(self._scaled_image(image_path))
+            max_height = 126 * mm if review is not None else 175 * mm
+            story.append(self._scaled_image(image_path, max_height=max_height))
 
         document.build(
             story,
             onFirstPage=self._footer,
             onLaterPages=self._footer,
         )
-        return self.storage.relative(destination)
 
     def _task_table(self, task: dict, style: ParagraphStyle) -> Table:
         model = task.get("model") or {}
@@ -146,7 +169,7 @@ class ReportService:
             ["模型版本", model.get("version", "未记录")],
             ["权重 SHA-256", model.get("weight_sha256", "未记录")],
             ["判定阈值", threshold_text],
-            ["生成时间", task.get("completed_at") or task.get("updated_at")],
+            ["检测时间", task.get("completed_at") or task.get("updated_at")],
         ]
         return self._table(rows, style, [34 * mm, 125 * mm])
 
@@ -212,6 +235,8 @@ class ReportService:
                 RISK_LEVEL_LABELS.get(risk_level, "-"),
             ],
         ]
+        if item.get("source_encoding"):
+            rows.insert(3, ["源图编码", item["source_encoding"]])
         return self._table(rows, style, [42 * mm, 117 * mm])
 
     @staticmethod
@@ -245,10 +270,9 @@ class ReportService:
         return table
 
     @staticmethod
-    def _scaled_image(path: Path) -> Image:
+    def _scaled_image(path: Path, *, max_height: float) -> Image:
         image = Image(str(path))
         max_width = 159 * mm
-        max_height = 175 * mm
         scale = min(max_width / image.imageWidth, max_height / image.imageHeight)
         image.drawWidth = image.imageWidth * scale
         image.drawHeight = image.imageHeight * scale

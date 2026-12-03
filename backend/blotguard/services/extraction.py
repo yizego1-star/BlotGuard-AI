@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 import zipfile
@@ -13,6 +14,7 @@ from pypdf import PdfReader
 from backend.blotguard.core.config import RuntimeConfig
 from backend.blotguard.core.errors import AppError
 from backend.blotguard.domain.contracts import ExtractedImage
+from .pdf_preview import attach_pdf_previews
 from .storage import LocalStorage
 
 
@@ -138,7 +140,7 @@ class ExtractionService:
                 "ENCRYPTED_PDF", "Encrypted PDF files are not supported", 422
             )
 
-        results: list[ExtractedImage] = []
+        results: list[tuple[ExtractedImage, int | None]] = []
         index = 0
         for page_number, page in enumerate(reader.pages, start=1):
             try:
@@ -147,13 +149,6 @@ class ExtractionService:
                 page_images = []
             for embedded in page_images:
                 index += 1
-                if index > self.config.max_images_per_file:
-                    raise AppError(
-                        "TOO_MANY_IMAGES",
-                        "The PDF contains too many images",
-                        422,
-                        {"max_images": self.config.max_images_per_file},
-                    )
                 try:
                     result = self._canonicalize_bytes(
                         embedded.data,
@@ -166,8 +161,21 @@ class ExtractionService:
                     if exc.code in {"INVALID_IMAGE", "IMAGE_TOO_SMALL"}:
                         continue
                     raise
-                results.append(result)
-        return results
+                if len(results) >= self.config.max_images_per_file:
+                    raise AppError(
+                        "TOO_MANY_IMAGES",
+                        "PDF 中可分析的候选图片超过上限，请按章节拆分后上传。",
+                        422,
+                        {"max_images": self.config.max_images_per_file},
+                    )
+                reference = embedded.indirect_reference
+                filters = str(reference.get_object().get("/Filter", "")) if reference is not None else ""
+                # pypdf may emit PNG for raw PDF bitmap streams. That export
+                # format does not establish how the source figure was stored.
+                encoding = "JPEG" if result.source_encoding == "JPEG" or "/DCTDecode" in filters else "PDF 位图"
+                result = replace(result, source_encoding=encoding)
+                results.append((result, reference.idnum if reference is not None else None))
+        return attach_pdf_previews(source, results, self.storage) if results else []
 
     def _extract_docx(
         self, source: Path, output_dir: Path
@@ -264,6 +272,7 @@ class ExtractionService:
         index: int,
         page_number: int | None,
     ) -> ExtractedImage:
+        source_encoding = image.format
         image = ImageOps.exif_transpose(image)
         width, height = image.size
         if width * height > self.config.max_image_pixels:
@@ -297,4 +306,5 @@ class ExtractionService:
             width=width,
             height=height,
             sha256=digest,
+            source_encoding=source_encoding,
         )

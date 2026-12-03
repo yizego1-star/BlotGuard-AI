@@ -4,6 +4,18 @@ import { Observable, timer, exhaustMap, switchMap, takeWhile, map, Subject, take
 
 export type RiskLevel = 'very_low' | 'low' | 'medium' | 'high' | 'very_high';
 export type TaskPrediction = 'generated' | 'original' | 'not_applicable';
+export type PdfPageBox = [left: number, top: number, width: number, height: number];
+
+export interface ReviewDraft {
+  decision: 'pending' | 'reviewed' | 'needs_original';
+  note: string;
+}
+
+export interface ItemReview extends ReviewDraft {
+  decision_label: string;
+  reviewer: string;
+  reviewed_at: string;
+}
 
 /**
  * 任务状态响应（对应 /api/tasks/{task_id}）
@@ -39,6 +51,12 @@ export interface TaskResultItem {
   source_name: string;
   source_index: number;
   page_number: number | null;
+  pdf_page_url: string | null;
+  pdf_page_boxes: PdfPageBox[];
+  residual_image_url: string | null;
+  source_encoding: string | null;
+  quality_warnings: string[];
+  review: ItemReview | null;
   width: number;
   height: number;
   score_generated: number | null;
@@ -142,6 +160,10 @@ export class TaskService {
    */
   getTaskResult(taskId: string): Observable<TaskResult> {
     return this.http.get<TaskResult>(`/api/tasks/${taskId}/result`);
+  }
+
+  saveItemReview(taskId: string, itemId: string, draft: ReviewDraft): Observable<ItemReview> {
+    return this.http.put<ItemReview>(`/api/v1/analyses/${taskId}/items/${itemId}/review`, draft);
   }
 
   /**

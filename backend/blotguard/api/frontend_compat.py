@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from flask import Blueprint, current_app, g, request, send_file, jsonify
+from flask import Blueprint, current_app, g, request, jsonify
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
 from backend.blotguard.core.errors import AppError
@@ -21,6 +21,7 @@ from backend.blotguard.domain.risk import (
     RISK_LEVEL_SEMANTICS,
     RISK_LEVEL_VERSION,
 )
+from .reports import report_response
 
 
 frontend_compat = Blueprint("frontend_compat", __name__)
@@ -174,6 +175,12 @@ def _item_result(item: dict[str, Any]) -> dict[str, Any]:
         "source_name": item["source_name"],
         "source_index": item["source_index"],
         "page_number": item.get("page_number"),
+        "pdf_page_boxes": item["pdf_page_boxes"],
+        "pdf_page_url": _artifact_url(item, "pdf_page"),
+        "residual_image_url": _artifact_url(item, "residual_image"),
+        "source_encoding": item["source_encoding"],
+        "quality_warnings": item["quality_warnings"],
+        "review": item["review"],
         "width": item["width"],
         "height": item["height"],
         "sha256": item["sha256"],
@@ -371,36 +378,8 @@ def get_task_result(task_id: str):
 
 @frontend_compat.get("/tasks/<task_id>/report")
 def get_task_report(task_id: str):
-    task = _full_task(task_id)
-    report = next(
-        (
-            artifact
-            for artifact in task["artifacts"]
-            if artifact["kind"] == "report"
-        ),
-        None,
-    )
-    if report is None:
-        if task["status"] == TaskStatus.FAILED:
-            task_error = task.get("error") or {}
-            raise AppError(
-                "TASK_FAILED",
-                task_error.get("message") or "Analysis task failed",
-                409,
-                {"task_error": task_error},
-            )
-        raise AppError(
-            "REPORT_NOT_READY",
-            "The report is not available for this task",
-            409,
-        )
-    storage = current_app.extensions["blotguard_storage"]
-    return send_file(
-        storage.absolute(report["path"]),
-        mimetype=report["media_type"],
-        as_attachment=True,
-        download_name=f"detection_report_{task_id}.pdf",
-        conditional=True,
+    return report_response(
+        _full_task(task_id), download_name=f"detection_report_{task_id}.pdf",
     )
 
 
