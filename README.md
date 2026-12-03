@@ -4,6 +4,14 @@
 Flask 为 HTTP 边界，以 SQLAlchemy 保存任务元数据，以任务隔离目录保存上传
 文件、提取图片和报告，通过 ResNet-18 细节版或 LoRA-SAM 执行整图检测。
 
+## 实验模型权重
+
+公开预发行版提供 5 份四通道 ResNet-18 C 检查点。11 月 27 日的 4 份分别对应原配方微调、仅导出增强、仅补充来源、补充来源与导出增强。12 月 1 日的 1 份来自跨生成器微调。各检查点的开发集阈值见发布说明。 [查看发布说明和全部下载](https://github.com/yizego1-star/BlotGuard-AI/releases/tag/resnet18-c-experiments-2026-12-01) · [下载跨生成器权重](https://github.com/yizego1-star/BlotGuard-AI/releases/download/resnet18-c-experiments-2026-12-01/resnet18-c-2026-12-01-cross-generator.pt)
+
+将 5 份 `.pt` 文件和 `SHA256SUMS` 下载到同一目录，再运行 `shasum -a 256 -c SHA256SUMS` 校验。 [下载 SHA256SUMS](https://github.com/yizego1-star/BlotGuard-AI/releases/download/resnet18-c-experiments-2026-12-01/SHA256SUMS)
+
+两轮候选均未达到外部验收标准。这些权重供实验复现和模型比较。
+
 ## 已实现
 
 - JPG、JPEG、JFIF、PNG、TIFF、PDF、DOCX 上传。
